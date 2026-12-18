@@ -20,8 +20,8 @@ from app.services.speech_service import (
     SpeechConfigurationError,
     SpeechProviderError,
     get_sanitized_speech_status,
-    synthesize_speech_with_sarvam,
-    transcribe_audio_with_sarvam,
+    synthesize_speech,
+    transcribe_audio,
 )
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
@@ -147,6 +147,7 @@ def get_speech_config_endpoint(
     return get_sanitized_speech_status()
 
 
+@router.post("/transcribe")
 @router.post("/speech-to-text")
 async def speech_to_text_endpoint(
     request: Request,
@@ -155,12 +156,11 @@ async def speech_to_text_endpoint(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     farmer = _get_authenticated_farmer(db, current_user)
-    allowed, retry_after = _stt_rate_limiter.check_and_record(f"stt:{current_user.id}")
-    if not allowed:
+    if not _stt_rate_limiter.check_and_record(f"stt:{current_user.id}"):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many speech recognition requests. Please wait a moment and try again.",
-            headers={"Retry-After": str(retry_after)},
+            detail={"code": "rate_limited", "message": "Too many speech recognition requests. Please wait a moment and try again."},
+            headers={"Retry-After": "60"},
         )
 
     resolved_lang = language
@@ -171,17 +171,24 @@ async def speech_to_text_endpoint(
     audio_bytes = await request.body()
     content_type = request.headers.get("content-type", "audio/webm")
     try:
-        return transcribe_audio_with_sarvam(
+        return transcribe_audio(
             audio_bytes=audio_bytes,
             content_type=content_type,
             language=resolved_lang,
         )
     except SpeechConfigurationError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": exc.error_code, "message": str(exc)},
+        ) from exc
     except SpeechProviderError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.error_code, "message": str(exc)},
+        ) from exc
 
 
+@router.post("/speech")
 @router.post("/text-to-speech")
 def text_to_speech_endpoint(
     payload: TextToSpeechRequest,
@@ -189,12 +196,11 @@ def text_to_speech_endpoint(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     farmer = _get_authenticated_farmer(db, current_user)
-    allowed, retry_after = _tts_rate_limiter.check_and_record(f"tts:{current_user.id}")
-    if not allowed:
+    if not _tts_rate_limiter.check_and_record(f"tts:{current_user.id}"):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many speech playback requests. Please wait a moment and try again.",
-            headers={"Retry-After": str(retry_after)},
+            detail={"code": "rate_limited", "message": "Too many speech playback requests. Please wait a moment and try again."},
+            headers={"Retry-After": "60"},
         )
 
     resolved_lang = payload.language
@@ -203,8 +209,14 @@ def text_to_speech_endpoint(
         resolved_lang = session.preferred_language or "en"
 
     try:
-        return synthesize_speech_with_sarvam(text=payload.text, language=resolved_lang)
+        return synthesize_speech(text=payload.text, language=resolved_lang)
     except SpeechConfigurationError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": exc.error_code, "message": str(exc)},
+        ) from exc
     except SpeechProviderError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.error_code, "message": str(exc)},
+        ) from exc

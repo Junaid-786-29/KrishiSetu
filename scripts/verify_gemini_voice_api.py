@@ -194,13 +194,21 @@ def _run_stt(api_key: str, audio_bytes: bytes, mime_type: str) -> str:
     payload = {
         "model": STT_MODEL,
         "input": [
-            {"type": "text", "text": TRANSCRIBE_PROMPT},
             {
-                "type": "audio",
-                "data": base64.b64encode(audio_bytes).decode("ascii"),
-                "mime_type": mime_type,
-            },
+                "type": "user_input",
+                "content": [
+                    {"type": "text", "text": TRANSCRIBE_PROMPT},
+                    {
+                        "type": "audio",
+                        "data": base64.b64encode(audio_bytes).decode("ascii"),
+                        "mime_type": mime_type,
+                    },
+                ],
+            }
         ],
+        "generation_config": {
+            "thinking_level": "low",
+        },
     }
     resp = _post_interaction(api_key, payload)
     return _extract_text_from_response(resp)

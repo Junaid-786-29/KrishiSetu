@@ -1,5 +1,6 @@
 import base64
 from dataclasses import dataclass
+import io
 import json
 import os
 import re
@@ -8,6 +9,7 @@ from typing import Any
 from urllib import error as urllib_error
 from urllib import request as urllib_request
 import uuid
+import wave
 
 SPEECH_LOCALE_MAP: dict[str, str] = {
     "en": "en-IN",
@@ -42,10 +44,20 @@ MIME_EXTENSION_MAP: dict[str, str] = {
 }
 
 MAX_TTS_CHUNK_CHARS = 450
+GEMINI_MAX_AUDIO_BYTES = 8 * 1024 * 1024
+GEMINI_MAX_RECORD_SECONDS = 30
+GEMINI_TRANSCRIBE_PROMPT = (
+    "Transcribe the speech verbatim in the original language. "
+    "Preserve Kannada, Hindi or English in its native script. "
+    "Do not translate, summarize or answer the question. "
+    "Return only the recognized spoken words."
+)
 
 
 class SpeechConfigurationError(ValueError):
-    pass
+    def __init__(self, message: str, error_code: str = "speech_config_error") -> None:
+        super().__init__(message)
+        self.error_code = error_code
 
 
 class SpeechProviderError(RuntimeError):
@@ -58,247 +70,602 @@ class SpeechProviderError(RuntimeError):
 @dataclass(frozen=True)
 class SpeechConfig:
     provider: str
-    sarvam_api_key: str
-    stt_model: str
-    tts_model: str
-    speaker_en: str
-    speaker_kn: str
-    speaker_hi: str
-    max_audio_bytes: int
-    timeout_seconds: float
+    sarvam_api_key: str = ""
+    stt_model: str = "saaras:v4"
+    tts_model: str = "bulbul:v4-flash"
+    speaker_en: str = "simran_en_customer"
+    speaker_kn: str = "shubh_enhi_ads"
+    speaker_hi: str = "ishita_hi_devotional"
+    max_audio_bytes: int = GEMINI_MAX_AUDIO_BYTES
+    timeout_seconds: float = 90.0
+    gemini_api_key: str = ""
+    gemini_stt_model: str = "gemini-4-hydrogen"
+    gemini_tts_model: str = "gemini-3.8-flash-tts"
+    gemini_api_version: str = "v1beta"
+    gemini_tts_voice: str = "Kore"
 
 
 def get_speech_config() -> SpeechConfig:
-    provider = os.getenv("KRISHISETU_SPEECH_PROVIDER", "browser").strip().lower() or "browser"
-    if provider not in {"browser", "sarvam"}:
-        provider = "browser"
+    raw_provider = (
+        os.getenv("KRISHISETU_VOICE_PROVIDER")
+        or os.getenv("KRISHISETU_SPEECH_PROVIDER")
+        or "gemini"
+    ).strip().lower()
+    if raw_provider not in {"browser", "sarvam", "gemini"}:
+        raw_provider = "gemini"
+
+    gemini_key = os.getenv("KRISHISETU_AI_API_KEY", "").strip()
+    sarvam_key = os.getenv("KRISHISETU_SARVAM_API_KEY", "").strip()
+    max_bytes_raw = (
+        os.getenv("KRISHISETU_GEMINI_MAX_AUDIO_BYTES")
+        or os.getenv("KRISHISETU_SARVAM_MAX_AUDIO_BYTES")
+        or str(GEMINI_MAX_AUDIO_BYTES)
+    )
+    timeout_raw = (
+        os.getenv("KRISHISETU_GEMINI_TIMEOUT_SECONDS")
+        or os.getenv("KRISHISETU_SARVAM_TIMEOUT_SECONDS")
+        or "90"
+    )
+
     return SpeechConfig(
-        provider=provider,
-        sarvam_api_key=os.getenv("KRISHISETU_SARVAM_API_KEY", "").strip(),
+        provider=raw_provider,
+        sarvam_api_key=sarvam_key,
         stt_model=os.getenv("KRISHISETU_SARVAM_STT_MODEL", "saaras:v4").strip() or "saaras:v4",
         tts_model=os.getenv("KRISHISETU_SARVAM_TTS_MODEL", "bulbul:v4-flash").strip() or "bulbul:v4-flash",
         speaker_en=os.getenv("KRISHISETU_SARVAM_SPEAKER_EN", "simran_en_customer").strip() or "simran_en_customer",
         speaker_kn=os.getenv("KRISHISETU_SARVAM_SPEAKER_KN", "shubh_enhi_ads").strip() or "shubh_enhi_ads",
         speaker_hi=os.getenv("KRISHISETU_SARVAM_SPEAKER_HI", "ishita_hi_devotional").strip() or "ishita_hi_devotional",
-        max_audio_bytes=max(65536, int(os.getenv("KRISHISETU_SARVAM_MAX_AUDIO_BYTES", str(5 * 1024 * 1024)))),
-        timeout_seconds=max(5.0, float(os.getenv("KRISHISETU_SARVAM_TIMEOUT_SECONDS", "25"))),
+        max_audio_bytes=max(65536, min(20 * 1024 * 1024, int(max_bytes_raw))),
+        timeout_seconds=max(5.0, float(timeout_raw)),
+        gemini_api_key=gemini_key,
+        gemini_stt_model=os.getenv("KRISHISETU_GEMINI_STT_MODEL", "gemini-4-hydrogen").strip() or "gemini-4-hydrogen",
+        gemini_tts_model=os.getenv("KRISHISETU_GEMINI_TTS_MODEL", "gemini-3.8-flash-tts").strip() or "gemini-3.8-flash-tts",
+        gemini_api_version=os.getenv("KRISHISETU_GEMINI_API_VERSION", "v1beta").strip() or "v1beta",
+        gemini_tts_voice=os.getenv("KRISHISETU_GEMINI_TTS_VOICE", "Kore").strip() or "Kore",
     )
 
 
 def get_sanitized_speech_status(cfg: SpeechConfig | None = None) -> dict[str, Any]:
     resolved = cfg or get_speech_config()
-    sarvam_ready = bool(resolved.sarvam_api_key)
     return {
         "provider": resolved.provider,
-        "sarvam_configured": sarvam_ready,
+        "gemini_configured": bool(resolved.gemini_api_key),
+        "sarvam_configured": bool(resolved.sarvam_api_key),
+        "stt_model": resolved.gemini_stt_model if resolved.provider == "gemini" else resolved.stt_model,
+        "tts_model": resolved.gemini_tts_model if resolved.provider == "gemini" else resolved.tts_model,
+        "api_version": resolved.gemini_api_version,
         "max_audio_bytes": resolved.max_audio_bytes,
-        "max_recording_seconds": 30,
-        "supported_languages": list(SPEECH_LOCALE_MAP.keys()),
-        "locales": dict(SPEECH_LOCALE_MAP),
+        "max_record_seconds": GEMINI_MAX_RECORD_SECONDS,
     }
 
 
 def _normalize_mime_type(content_type: str | None) -> str:
-    if not content_type:
-        return ""
-    return content_type.split(";", 1)[0].strip().lower()
+    raw = (content_type or "audio/webm").split(";")[0].strip().lower()
+    if raw not in ALLOWED_AUDIO_MIME_TYPES:
+        raise SpeechConfigurationError(
+            "Unsupported audio format. Please record using WebM, OGG, WAV, or MP4.",
+            error_code="unsupported_audio_format",
+        )
+    return raw
 
 
-def _resolve_speaker(cfg: SpeechConfig, lang: str) -> str:
-    if lang == "kn":
+def _resolve_locale(language: str | None) -> str:
+    code = (language or "en").strip().lower()
+    if code not in SPEECH_LOCALE_MAP:
+        raise SpeechConfigurationError("Unsupported language for speech processing.", error_code="unsupported_language")
+    return SPEECH_LOCALE_MAP[code]
+
+
+def _redact_secret(text: str, secret: str) -> str:
+    if not secret:
+        return text
+    return text.replace(secret, "[REDACTED]")
+
+
+def _iter_gemini_nodes(obj: Any):
+    if isinstance(obj, dict):
+        yield obj
+        for key in ("outputs", "steps", "content", "parts"):
+            val = obj.get(key)
+            if isinstance(val, list):
+                for item in val:
+                    yield from _iter_gemini_nodes(item)
+    elif isinstance(obj, list):
+        for item in obj:
+            yield from _iter_gemini_nodes(item)
+
+
+def _pcm16_to_wav(pcm_bytes: bytes, sample_rate: int = 24000) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(pcm_bytes)
+    return buf.getvalue()
+
+
+def _post_gemini_interaction(api_key: str, api_version: str, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+    url = f"https://generativelanguage.googleapis.com/{api_version}/interactions"
+    req = urllib_request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={
+            "x-goog-api-key": api_key,
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        with urllib_request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return json.loads(raw)
+    except urllib_error.HTTPError as exc:
+        body = _redact_secret(exc.read().decode("utf-8", errors="replace"), api_key).lower()
+        if exc.code in {401, 403}:
+            raise SpeechProviderError(
+                "Gemini API authentication or permission failed.",
+                status_code=502,
+                error_code="gemini_auth_failed",
+            ) from exc
+        if exc.code == 404:
+            raise SpeechProviderError(
+                "Configured Gemini voice model or API version is unavailable.",
+                status_code=502,
+                error_code="gemini_model_unavailable",
+            ) from exc
+        if exc.code == 429:
+            raise SpeechProviderError(
+                "Gemini voice quota or rate limit exceeded. Please try again later or type your message.",
+                status_code=429,
+                error_code="gemini_quota_exceeded",
+            ) from exc
+        if exc.code == 503:
+            raise SpeechProviderError(
+                "Gemini voice model is temporarily busy. Please try again shortly.",
+                status_code=503,
+                error_code="gemini_model_unavailable",
+            ) from exc
+        if exc.code == 400 and ("audio" in body or "mime" in body):
+            raise SpeechProviderError(
+                "Unsupported or invalid audio recording format.",
+                status_code=400,
+                error_code="unsupported_audio_format",
+            ) from exc
+        raise SpeechProviderError(
+            "Gemini voice service returned an error.",
+            status_code=502,
+            error_code="gemini_provider_error",
+        ) from exc
+    except urllib_error.URLError as exc:
+        if isinstance(exc.reason, socket.timeout):
+            raise SpeechProviderError(
+                "Gemini voice request timed out. Please try again.",
+                status_code=504,
+                error_code="gemini_timeout",
+            ) from exc
+        raise SpeechProviderError(
+            "Unable to reach Gemini voice service. Check your internet connection.",
+            status_code=502,
+            error_code="gemini_network_error",
+        ) from exc
+    except (TimeoutError, socket.timeout) as exc:
+        raise SpeechProviderError(
+            "Gemini voice request timed out. Please try again.",
+            status_code=504,
+            error_code="gemini_timeout",
+        ) from exc
+    except json.JSONDecodeError as exc:
+        raise SpeechProviderError(
+            "Gemini voice service returned a malformed response.",
+            status_code=502,
+            error_code="gemini_invalid_response",
+        ) from exc
+
+
+def transcribe_audio_with_gemini(
+    audio_bytes: bytes,
+    content_type: str | None,
+    language: str | None,
+    config: SpeechConfig | None = None,
+) -> dict[str, Any]:
+    resolved = config or get_speech_config()
+    if not resolved.gemini_api_key:
+        raise SpeechConfigurationError(
+            "Gemini API key is missing in server configuration.",
+            error_code="gemini_key_missing",
+        )
+    if not audio_bytes:
+        raise SpeechConfigurationError(
+            "Recorded audio is empty. Please speak clearly and try again.",
+            error_code="empty_audio",
+        )
+    if len(audio_bytes) > resolved.max_audio_bytes:
+        raise SpeechConfigurationError(
+            "Recorded audio exceeds the 8 MB upload limit.",
+            error_code="audio_too_large",
+        )
+
+    mime = _normalize_mime_type(content_type)
+    locale = _resolve_locale(language)
+    encoded_audio = base64.b64encode(audio_bytes).decode("ascii")
+    payload = {
+        "model": resolved.gemini_stt_model,
+        "input": [
+            {
+                "type": "user_input",
+                "content": [
+                    {"type": "text", "text": GEMINI_TRANSCRIBE_PROMPT},
+                    {
+                        "type": "audio",
+                        "data": encoded_audio,
+                        "mime_type": mime,
+                    },
+                ],
+            }
+        ],
+        "generation_config": {
+            "thinking_level": "low",
+        },
+    }
+
+    try:
+        resp = _post_gemini_interaction(
+            api_key=resolved.gemini_api_key,
+            api_version=resolved.gemini_api_version,
+            payload=payload,
+            timeout=resolved.timeout_seconds,
+        )
+    finally:
+        del encoded_audio
+
+    transcript = ""
+    if isinstance(resp.get("output_text"), str) and resp["output_text"].strip():
+        transcript = resp["output_text"].strip()
+    else:
+        texts: list[str] = []
+        for node in _iter_gemini_nodes(resp):
+            if node.get("type") == "user_input":
+                continue
+            if node.get("type") == "text" and isinstance(node.get("text"), str):
+                texts.append(node["text"].strip())
+        transcript = " ".join(t for t in texts if t).strip()
+
+    if not transcript:
+        raise SpeechProviderError(
+            "No speech could be recognized from the recording.",
+            status_code=502,
+            error_code="gemini_empty_transcription",
+        )
+
+    return {
+        "provider": "gemini",
+        "model": resolved.gemini_stt_model,
+        "transcript": transcript,
+        "language_code": locale,
+    }
+
+
+def synthesize_speech_with_gemini(
+    text: str,
+    language: str | None,
+    config: SpeechConfig | None = None,
+) -> dict[str, Any]:
+    resolved = config or get_speech_config()
+    if not resolved.gemini_api_key:
+        raise SpeechConfigurationError(
+            "Gemini API key is missing in server configuration.",
+            error_code="gemini_key_missing",
+        )
+
+    cleaned = re.sub(r"\s+", " ", (text or "")).strip()
+    if not cleaned:
+        raise SpeechConfigurationError("Text for speech playback cannot be empty.", error_code="empty_text")
+    if len(cleaned) > 2500:
+        cleaned = cleaned[:2500]
+
+    locale = _resolve_locale(language)
+    payload = {
+        "model": resolved.gemini_tts_model,
+        "input": [
+            {
+                "type": "user_input",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": cleaned,
+                        "annotations": [
+                            {
+                                "type": "speech_metadata",
+                                "style": "clear, warm, natural, and friendly",
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+        "response_format": {
+            "type": "audio",
+            "mime_type": "audio/l16",
+            "sample_rate": 24000,
+        },
+        "generation_config": {
+            "speech_config": [
+                {"voice": resolved.gemini_tts_voice}
+            ]
+        },
+    }
+
+    resp = _post_gemini_interaction(
+        api_key=resolved.gemini_api_key,
+        api_version=resolved.gemini_api_version,
+        payload=payload,
+        timeout=resolved.timeout_seconds,
+    )
+
+    raw_bytes: bytes | None = None
+    audio_mime = "audio/l16"
+    for node in _iter_gemini_nodes(resp):
+        if node.get("type") == "audio" and node.get("data"):
+            try:
+                raw_bytes = base64.b64decode(node["data"], validate=True)
+                audio_mime = str(node.get("mime_type") or "audio/l16")
+                break
+            except Exception as exc:
+                raise SpeechProviderError(
+                    "Gemini returned invalid audio data.",
+                    status_code=502,
+                    error_code="gemini_invalid_audio",
+                ) from exc
+
+    if not raw_bytes:
+        raise SpeechProviderError(
+            "Gemini did not return playable audio.",
+            status_code=502,
+            error_code="gemini_empty_audio",
+        )
+
+    if "l16" in audio_mime.lower() or "pcm" in audio_mime.lower():
+        playable_bytes = _pcm16_to_wav(raw_bytes, 24000)
+        out_mime = "audio/wav"
+    else:
+        playable_bytes = raw_bytes
+        out_mime = audio_mime
+
+    return {
+        "provider": "gemini",
+        "model": resolved.gemini_tts_model,
+        "language_code": locale,
+        "mime_type": out_mime,
+        "audio_chunks": [base64.b64encode(playable_bytes).decode("ascii")],
+    }
+
+
+def _speaker_for_language(cfg: SpeechConfig, language: str) -> str:
+    if language == "kn":
         return cfg.speaker_kn
-    if lang == "hi":
+    if language == "hi":
         return cfg.speaker_hi
     return cfg.speaker_en
 
 
-def _chunk_tts_text(text: str, max_chars: int = MAX_TTS_CHUNK_CHARS) -> list[str]:
-    cleaned = re.sub(r"\s+", " ", text).strip()
-    if not cleaned:
-        return []
-    if len(cleaned) <= max_chars:
-        return [cleaned]
-
-    sentences = re.split(r"(?<=[.!?।])\s+", cleaned)
-    chunks: list[str] = []
-    current = ""
-    for sentence in sentences:
-        if len(sentence) > max_chars:
-            if current:
-                chunks.append(current.strip())
-                current = ""
-            for i in range(0, len(sentence), max_chars):
-                chunks.append(sentence[i : i + max_chars].strip())
-            continue
-        candidate = f"{current} {sentence}".strip() if current else sentence
-        if len(candidate) <= max_chars:
-            current = candidate
-        else:
-            if current:
-                chunks.append(current.strip())
-            current = sentence
-    if current:
-        chunks.append(current.strip())
-    return [c for c in chunks if c]
-
-
-def transcribe_audio_with_sarvam(
-    audio_bytes: bytes,
-    content_type: str | None,
-    language: str,
-    config: SpeechConfig | None = None,
-) -> dict[str, Any]:
-    cfg = config or get_speech_config()
-    if cfg.provider != "sarvam":
-        raise SpeechConfigurationError("Sarvam speech recognition is not enabled (KRISHISETU_SPEECH_PROVIDER != sarvam).")
-    if not cfg.sarvam_api_key:
-        raise SpeechConfigurationError("KRISHISETU_SARVAM_API_KEY is not configured.")
-
-    lang = language.strip().lower()
-    if lang not in SPEECH_LOCALE_MAP:
-        raise ValueError(f"Unsupported language: {language!r}")
-
-    mime = _normalize_mime_type(content_type)
-    if mime not in ALLOWED_AUDIO_MIME_TYPES:
-        raise ValueError(f"Unsupported audio MIME type: {mime or 'unknown'}")
-    if not audio_bytes:
-        raise ValueError("Audio recording is empty.")
-    if len(audio_bytes) > cfg.max_audio_bytes:
-        raise ValueError(f"Audio recording exceeds maximum allowed size of {cfg.max_audio_bytes} bytes.")
-
-    ext = MIME_EXTENSION_MAP.get(mime, "webm")
+def _build_multipart_form(
+    fields: dict[str, str],
+    file_field: str,
+    filename: str,
+    file_bytes: bytes,
+    content_type: str,
+) -> tuple[bytes, str]:
     boundary = f"----KrishiSetuBoundary{uuid.uuid4().hex}"
-    fields = {
-        "model": cfg.stt_model,
-        "mode": "transcribe",
-        "language_code": SPEECH_LOCALE_MAP[lang],
-    }
-
     parts: list[bytes] = []
-    for k, v in fields.items():
+    for name, value in fields.items():
         parts.append(
             (
                 f"--{boundary}\r\n"
-                f'Content-Disposition: form-data; name="{k}"\r\n\r\n'
-                f"{v}\r\n"
+                f'Content-Disposition: form-data; name="{name}"\r\n\r\n'
+                f"{value}\r\n"
             ).encode("utf-8")
         )
     parts.append(
         (
             f"--{boundary}\r\n"
-            f'Content-Disposition: form-data; name="file"; filename="audio.{ext}"\r\n'
-            f"Content-Type: {mime}\r\n\r\n"
+            f'Content-Disposition: form-data; name="{file_field}"; filename="{filename}"\r\n'
+            f"Content-Type: {content_type}\r\n\r\n"
         ).encode("utf-8")
     )
-    parts.append(audio_bytes)
+    parts.append(file_bytes)
     parts.append(f"\r\n--{boundary}--\r\n".encode("utf-8"))
-    body = b"".join(parts)
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
+
+
+def _split_tts_chunks(text: str, max_len: int = MAX_TTS_CHUNK_CHARS) -> list[str]:
+    cleaned = re.sub(r"\s+", " ", (text or "")).strip()
+    if not cleaned:
+        return []
+    sentences = re.split(r"(?<=[.!?।])\s+", cleaned)
+    chunks: list[str] = []
+    current = ""
+    for sentence in sentences:
+        if not sentence:
+            continue
+        if len(sentence) > max_len:
+            if current:
+                chunks.append(current)
+                current = ""
+            words = sentence.split(" ")
+            part = ""
+            for word in words:
+                candidate = f"{part} {word}".strip()
+                if len(candidate) > max_len:
+                    if part:
+                        chunks.append(part)
+                    part = word[:max_len]
+                else:
+                    part = candidate
+            if part:
+                chunks.append(part)
+        elif len(f"{current} {sentence}".strip()) > max_len:
+            if current:
+                chunks.append(current)
+            current = sentence
+        else:
+            current = f"{current} {sentence}".strip()
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def transcribe_audio_with_sarvam(
+    audio_bytes: bytes,
+    content_type: str | None,
+    language: str | None,
+    config: SpeechConfig | None = None,
+) -> dict[str, Any]:
+    resolved = config or get_speech_config()
+    if not resolved.sarvam_api_key:
+        raise SpeechConfigurationError("Sarvam speech recognition is not configured.")
+    if not audio_bytes:
+        raise SpeechConfigurationError("Recorded audio is empty.")
+    if len(audio_bytes) > resolved.max_audio_bytes:
+        raise SpeechConfigurationError("Recorded audio exceeds maximum allowed size.")
+
+    mime = _normalize_mime_type(content_type)
+    locale = _resolve_locale(language)
+    ext = MIME_EXTENSION_MAP.get(mime, "webm")
+
+    body, multipart_ct = _build_multipart_form(
+        fields={
+            "model": resolved.stt_model,
+            "mode": "transcribe",
+            "language_code": locale,
+        },
+        file_field="file",
+        filename=f"speech.{ext}",
+        file_bytes=audio_bytes,
+        content_type=mime,
+    )
 
     req = urllib_request.Request(
         "https://api.sarvam.ai/speech-to-text",
         data=body,
         method="POST",
         headers={
-            "api-subscription-key": cfg.sarvam_api_key,
-            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "api-subscription-key": resolved.sarvam_api_key,
+            "Content-Type": multipart_ct,
         },
     )
     try:
-        with urllib_request.urlopen(req, timeout=cfg.timeout_seconds) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            transcript = str(data.get("transcript") or "").strip()
-            return {
-                "transcript": transcript,
-                "language_code": SPEECH_LOCALE_MAP[lang],
-                "provider": "sarvam",
-            }
+        with urllib_request.urlopen(req, timeout=resolved.timeout_seconds) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
     except urllib_error.HTTPError as exc:
         if exc.code in {401, 403}:
-            raise SpeechProviderError("Sarvam authentication failed.", status_code=502, error_code="sarvam_auth") from exc
-        if exc.code == 402:
-            raise SpeechProviderError("Sarvam credits exhausted.", status_code=402, error_code="sarvam_credits") from exc
+            raise SpeechProviderError("Speech provider authentication failed.", status_code=502, error_code="auth_failed") from exc
         if exc.code == 429:
-            raise SpeechProviderError("Sarvam rate limit exceeded.", status_code=429, error_code="sarvam_rate_limit") from exc
-        raise SpeechProviderError(f"Sarvam STT returned HTTP {exc.code}.", status_code=502, error_code="sarvam_http") from exc
-    except (TimeoutError, socket.timeout, urllib_error.URLError) as exc:
-        raise SpeechProviderError(f"Sarvam STT network/timeout error: {exc}", status_code=504, error_code="sarvam_timeout") from exc
+            raise SpeechProviderError("Speech provider rate limit reached. Please try again shortly.", status_code=429, error_code="rate_limited") from exc
+        raise SpeechProviderError("Speech recognition service returned an error.", status_code=502, error_code="stt_failed") from exc
+    except (urllib_error.URLError, TimeoutError, socket.timeout) as exc:
+        raise SpeechProviderError("Speech recognition service timed out or was unreachable.", status_code=504, error_code="stt_timeout") from exc
     except json.JSONDecodeError as exc:
-        raise SpeechProviderError("Malformed JSON from Sarvam STT.", status_code=502, error_code="sarvam_invalid_json") from exc
+        raise SpeechProviderError("Speech recognition returned a malformed response.", status_code=502, error_code="stt_invalid_json") from exc
     finally:
         del body
-        del parts
+
+    transcript = str(payload.get("transcript") or "").strip()
+    return {
+        "provider": "sarvam",
+        "transcript": transcript,
+        "language_code": str(payload.get("language_code") or locale),
+    }
 
 
 def synthesize_speech_with_sarvam(
     text: str,
-    language: str,
+    language: str | None,
     config: SpeechConfig | None = None,
 ) -> dict[str, Any]:
-    cfg = config or get_speech_config()
-    if cfg.provider != "sarvam":
-        raise SpeechConfigurationError("Sarvam text-to-speech is not enabled (KRISHISETU_SPEECH_PROVIDER != sarvam).")
-    if not cfg.sarvam_api_key:
-        raise SpeechConfigurationError("KRISHISETU_SARVAM_API_KEY is not configured.")
+    resolved = config or get_speech_config()
+    if not resolved.sarvam_api_key:
+        raise SpeechConfigurationError("Sarvam text-to-speech is not configured.")
 
-    lang = language.strip().lower()
-    if lang not in SPEECH_LOCALE_MAP:
-        raise ValueError(f"Unsupported language: {language!r}")
-
-    chunks = _chunk_tts_text(text)
+    locale = _resolve_locale(language)
+    lang_code = (language or "en").strip().lower()
+    chunks = _split_tts_chunks(text)
     if not chunks:
-        raise ValueError("Text for speech synthesis must not be empty.")
-    if len(chunks) > 8:
-        chunks = chunks[:8]
+        raise SpeechConfigurationError("Text for speech playback cannot be empty.")
 
-    speaker = _resolve_speaker(cfg, lang)
-    locale = SPEECH_LOCALE_MAP[lang]
-    audio_chunks_b64: list[str] = []
+    speaker = _speaker_for_language(resolved, lang_code)
+    audio_chunks: list[str] = []
 
-    for chunk in chunks:
-        payload = json.dumps(
+    for chunk in chunks[:8]:
+        req_payload = json.dumps(
             {
                 "text": chunk,
                 "target_language_code": locale,
                 "language_code": locale,
-                "model": cfg.tts_model,
+                "model": resolved.tts_model,
                 "speaker": speaker,
                 "output_audio_codec": "mp3",
             }
         ).encode("utf-8")
+
         req = urllib_request.Request(
             "https://api.sarvam.ai/text-to-speech",
-            data=payload,
+            data=req_payload,
             method="POST",
             headers={
-                "api-subscription-key": cfg.sarvam_api_key,
+                "api-subscription-key": resolved.sarvam_api_key,
                 "Content-Type": "application/json",
             },
         )
         try:
-            with urllib_request.urlopen(req, timeout=cfg.timeout_seconds) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            audios = data.get("audios") or []
-            if not isinstance(audios, list) or not audios or not isinstance(audios[0], str):
-                raise SpeechProviderError("Sarvam TTS response did not include audio data.", status_code=502, error_code="sarvam_empty_audio")
-            base64.b64decode(audios[0], validate=True)
-            audio_chunks_b64.append(audios[0])
+            with urllib_request.urlopen(req, timeout=resolved.timeout_seconds) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
         except urllib_error.HTTPError as exc:
             if exc.code in {401, 403}:
-                raise SpeechProviderError("Sarvam authentication failed.", status_code=502, error_code="sarvam_auth") from exc
-            if exc.code == 402:
-                raise SpeechProviderError("Sarvam credits exhausted.", status_code=402, error_code="sarvam_credits") from exc
+                raise SpeechProviderError("Speech synthesis authentication failed.", status_code=502, error_code="auth_failed") from exc
             if exc.code == 429:
-                raise SpeechProviderError("Sarvam rate limit exceeded.", status_code=429, error_code="sarvam_rate_limit") from exc
-            raise SpeechProviderError(f"Sarvam TTS returned HTTP {exc.code}.", status_code=502, error_code="sarvam_http") from exc
-        except (TimeoutError, socket.timeout, urllib_error.URLError) as exc:
-            raise SpeechProviderError(f"Sarvam TTS network/timeout error: {exc}", status_code=504, error_code="sarvam_timeout") from exc
-        except (json.JSONDecodeError, ValueError) as exc:
-            raise SpeechProviderError("Malformed audio payload from Sarvam TTS.", status_code=502, error_code="sarvam_invalid_audio") from exc
+                raise SpeechProviderError("Speech synthesis rate limit reached.", status_code=429, error_code="rate_limited") from exc
+            raise SpeechProviderError("Speech synthesis service returned an error.", status_code=502, error_code="tts_failed") from exc
+        except (urllib_error.URLError, TimeoutError, socket.timeout) as exc:
+            raise SpeechProviderError("Speech synthesis service timed out.", status_code=504, error_code="tts_timeout") from exc
+        except json.JSONDecodeError as exc:
+            raise SpeechProviderError("Speech synthesis returned a malformed response.", status_code=502, error_code="tts_invalid_json") from exc
+
+        audios = payload.get("audios") or []
+        if not audios or not isinstance(audios[0], str):
+            raise SpeechProviderError("Speech synthesis returned no audio data.", status_code=502, error_code="tts_empty")
+        try:
+            base64.b64decode(audios[0], validate=True)
+        except Exception as exc:
+            raise SpeechProviderError("Speech synthesis returned invalid audio encoding.", status_code=502, error_code="tts_invalid_audio") from exc
+        audio_chunks.append(audios[0])
 
     return {
         "provider": "sarvam",
-        "content_type": "audio/mpeg",
         "language_code": locale,
-        "speaker": speaker,
-        "audio_chunks_base64": audio_chunks_b64,
+        "mime_type": "audio/mpeg",
+        "audio_chunks": audio_chunks,
     }
+
+
+def transcribe_audio(
+    audio_bytes: bytes,
+    content_type: str | None,
+    language: str | None,
+    config: SpeechConfig | None = None,
+) -> dict[str, Any]:
+    resolved = config or get_speech_config()
+    if resolved.provider == "sarvam":
+        return transcribe_audio_with_sarvam(audio_bytes, content_type, language, config=resolved)
+    return transcribe_audio_with_gemini(audio_bytes, content_type, language, config=resolved)
+
+
+def synthesize_speech(
+    text: str,
+    language: str | None,
+    config: SpeechConfig | None = None,
+) -> dict[str, Any]:
+    resolved = config or get_speech_config()
+    if resolved.provider == "sarvam":
+        return synthesize_speech_with_sarvam(text, language, config=resolved)
+    return synthesize_speech_with_gemini(text, language, config=resolved)

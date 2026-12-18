@@ -33,7 +33,9 @@ from app.services.speech_service import (
     SpeechConfigurationError,
     SpeechProviderError,
     get_sanitized_speech_status,
+    synthesize_speech_with_gemini,
     synthesize_speech_with_sarvam,
+    transcribe_audio_with_gemini,
     transcribe_audio_with_sarvam,
 )
 
@@ -149,6 +151,68 @@ class TestSpeechService(unittest.TestCase):
         ):
             with self.assertRaises(SpeechProviderError):
                 synthesize_speech_with_sarvam("hello", "en", config=cfg)
+
+    def test_gemini_stt_and_tts_mocked(self) -> None:
+        cfg = SpeechConfig(
+            provider="gemini",
+            gemini_api_key="gemini-secret-test-key",
+            gemini_stt_model="gemini-4-hydrogen",
+            gemini_tts_model="gemini-3.8-flash-tts",
+            gemini_api_version="v1beta",
+            gemini_tts_voice="Kore",
+            max_audio_bytes=8 * 1024 * 1024,
+            timeout_seconds=30.0,
+        )
+        status_payload = get_sanitized_speech_status(cfg)
+        self.assertEqual(status_payload["provider"], "gemini")
+        self.assertTrue(status_payload["gemini_configured"])
+        self.assertNotIn("gemini-secret-test-key", json.dumps(status_payload))
+
+        def _fake_stt_urlopen(req, timeout=None):
+            self.assertEqual(req.full_url, "https://generativelanguage.googleapis.com/v1beta/interactions")
+            self.assertEqual(req.get_header("X-goog-api-key"), "gemini-secret-test-key")
+            body = json.loads(req.data.decode("utf-8"))
+            self.assertEqual(body["model"], "gemini-4-hydrogen")
+            return _FakeHttpResponse(
+                {
+                    "steps": [
+                        {
+                            "type": "model_turn",
+                            "content": [{"type": "text", "text": "ನಮಸ್ಕಾರ ರೈತರೇ"}],
+                        }
+                    ]
+                }
+            )
+
+        with patch("app.services.speech_service.urllib_request.urlopen", side_effect=_fake_stt_urlopen):
+            stt_res = transcribe_audio_with_gemini(b"OggS-audio", "audio/webm;codecs=opus", "kn", config=cfg)
+        self.assertEqual(stt_res["provider"], "gemini")
+        self.assertEqual(stt_res["transcript"], "ನಮಸ್ಕಾರ ರೈತರೇ")
+        self.assertEqual(stt_res["language_code"], "kn-IN")
+
+        pcm_b64 = base64.b64encode(b"\x00\x01" * 100).decode("ascii")
+
+        def _fake_tts_urlopen(req, timeout=None):
+            body = json.loads(req.data.decode("utf-8"))
+            self.assertEqual(body["model"], "gemini-3.8-flash-tts")
+            return _FakeHttpResponse(
+                {
+                    "steps": [
+                        {
+                            "type": "model_turn",
+                            "content": [{"type": "audio", "mime_type": "audio/l16", "data": pcm_b64}],
+                        }
+                    ]
+                }
+            )
+
+        with patch("app.services.speech_service.urllib_request.urlopen", side_effect=_fake_tts_urlopen):
+            tts_res = synthesize_speech_with_gemini("ನಮಸ್ಕಾರ ರೈತರೇ", "kn", config=cfg)
+        self.assertEqual(tts_res["provider"], "gemini")
+        self.assertEqual(tts_res["mime_type"], "audio/wav")
+        self.assertEqual(len(tts_res["audio_chunks"]), 1)
+        wav_bytes = base64.b64decode(tts_res["audio_chunks"][0])
+        self.assertTrue(wav_bytes.startswith(b"RIFF"))
 
 
 class TestClearChatAndSpeechEndpoints(unittest.TestCase):

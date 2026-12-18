@@ -8,9 +8,10 @@ const LOCALE_MAP = {
 };
 
 const MAX_RECORD_SECONDS = 30;
+const MAX_AUDIO_UPLOAD_BYTES = 8 * 1024 * 1024;
 
 let activeChatLang = "en";
-let speechConfig = { provider: "browser", sarvam_configured: false };
+let speechConfig = { provider: "gemini", gemini_configured: false, sarvam_configured: false };
 
 // STT state
 let isListening = false;
@@ -33,6 +34,9 @@ let activeAudio = null;
 let activeBubble = null;
 const ttsAudioCache = new Map();
 
+// Clear modal state
+let isClearingChat = false;
+
 function getChatLang() {
   const selectEl = document.getElementById("chat-lang-select");
   const val = selectEl?.value || activeChatLang || "en";
@@ -43,8 +47,41 @@ function vt(key, params = {}) {
   return t(key, params, getChatLang());
 }
 
+function isGeminiActive() {
+  return speechConfig?.provider === "gemini" && Boolean(speechConfig?.gemini_configured);
+}
+
 function isSarvamActive() {
   return speechConfig?.provider === "sarvam" && Boolean(speechConfig?.sarvam_configured);
+}
+
+function isCloudVoiceActive() {
+  return isGeminiActive() || isSarvamActive();
+}
+
+function mapSpeechErrorMessage(err, fallbackKey = "voice_failed") {
+  const code = err?.payload?.detail?.code || "";
+  const map = {
+    gemini_key_missing: "voice_err_gemini_key_missing",
+    gemini_auth_failed: "voice_err_gemini_auth_failed",
+    gemini_model_unavailable: "voice_err_gemini_model_unavailable",
+    gemini_quota_exceeded: "voice_err_gemini_quota_exceeded",
+    gemini_timeout: "voice_err_gemini_timeout",
+    gemini_network_error: "voice_err_gemini_network",
+    unsupported_audio_format: "voice_err_unsupported_audio",
+    gemini_empty_transcription: "voice_err_empty_transcription",
+    empty_audio: "voice_empty_recording",
+    rate_limited: "voice_err_rate_limited",
+    gemini_empty_audio: "voice_err_audio_generation",
+    gemini_invalid_audio: "voice_err_audio_generation",
+    gemini_provider_error: "voice_err_audio_generation",
+  };
+  if (code && map[code]) {
+    return vt(map[code]);
+  }
+  if (err?.status === 429) return vt("voice_err_rate_limited");
+  if (err?.status === 504) return vt("voice_err_gemini_timeout");
+  return err?.message || vt(fallbackKey);
 }
 
 function setVoiceStatus(text, isError = false) {
@@ -130,10 +167,18 @@ function updateVoiceLabels() {
   setText("voice-speak-typed-label", "voice_speak_typed");
   setText("voice-transcript-label", "voice_transcript_label");
   setText("clear-chat-btn", "clear_chat_btn");
-  setText(
-    "voice-privacy-note",
-    isSarvamActive() ? "voice_sarvam_privacy_note" : "voice_privacy_note"
-  );
+  setText("clear-modal-title", "clear_modal_title");
+  setText("clear-modal-desc", "clear_modal_desc");
+  setText("clear-modal-cancel", "btn_cancel");
+  setText("clear-modal-confirm", "clear_modal_confirm");
+
+  let privacyKey = "voice_privacy_note";
+  if (isGeminiActive()) {
+    privacyKey = "voice_gemini_privacy_note";
+  } else if (isSarvamActive()) {
+    privacyKey = "voice_sarvam_privacy_note";
+  }
+  setText("voice-privacy-note", privacyKey);
 
   document.querySelectorAll("#chat-history .btn-listen-again").forEach((btn) => {
     btn.textContent = `🔊 ${vt("voice_listen_again")}`;
@@ -227,7 +272,9 @@ function pickBestVoice(voices, lang) {
   const exact = voices.find((v) => (v.lang || "").toLowerCase() === targetLocale);
   if (exact) return exact;
 
-  const prefixMatch = voices.find((v) => (v.lang || "").toLowerCase().startsWith(`${langPrefix}-`) || (v.lang || "").toLowerCase() === langPrefix);
+  const prefixMatch = voices.find(
+    (v) => (v.lang || "").toLowerCase().startsWith(`${langPrefix}-`) || (v.lang || "").toLowerCase() === langPrefix
+  );
   if (prefixMatch) return prefixMatch;
 
   const nameKeywords = {
@@ -246,6 +293,7 @@ function stopSpeaking(keepStatus = false) {
       activeAudio.onended = null;
       activeAudio.onerror = null;
       activeAudio.pause();
+      activeAudio.currentTime = 0;
       activeAudio.src = "";
     } catch {
       // ignore cleanup errors
@@ -295,7 +343,7 @@ function resumeSpeaking() {
       },
       () => {
         stopSpeaking(true);
-        setVoiceStatus(vt("voice_tts_error"), true);
+        setVoiceStatus(vt("voice_err_playback_failed"), true);
       }
     );
     return;
@@ -340,9 +388,9 @@ async function playAudioChunksSequentially(dataUrls, token) {
   }
 }
 
-async function speakWithBrowserTts(rawText, lang, token) {
+async function speakWithBrowserTts(rawText, lang, token, keepExistingNotice = false) {
   if (!("speechSynthesis" in window)) {
-    showTtsNotice(vt("voice_tts_unsupported"));
+    if (!keepExistingNotice) showTtsNotice(vt("voice_tts_unsupported"));
     ttsState = "idle";
     activeBubble = null;
     syncPlaybackButtons();
@@ -353,7 +401,7 @@ async function speakWithBrowserTts(rawText, lang, token) {
 
   const selectedVoice = pickBestVoice(voices, lang);
   if (!selectedVoice && (lang === "kn" || lang === "hi")) {
-    showTtsNotice(vt("voice_tts_no_voice"));
+    if (!keepExistingNotice) showTtsNotice(vt("voice_tts_no_voice"));
     ttsState = "idle";
     activeBubble = null;
     syncPlaybackButtons();
@@ -384,8 +432,8 @@ async function speakWithBrowserTts(rawText, lang, token) {
       };
       utter.onend = () => resolve();
       utter.onerror = () => {
-        if (token === playbackToken) {
-          showTtsNotice(vt("voice_tts_error"));
+        if (token === playbackToken && !keepExistingNotice) {
+          showTtsNotice(vt("voice_err_playback_failed"));
         }
         resolve();
       };
@@ -411,8 +459,8 @@ async function speakReply(rawText, bubbleEl = null) {
   const lang = getChatLang();
   activeBubble = bubbleEl;
 
-  if (isSarvamActive()) {
-    const cacheKey = `${lang}:${cleaned}`;
+  if (isCloudVoiceActive()) {
+    const cacheKey = `${speechConfig.provider}:${lang}:${cleaned}`;
     try {
       let dataUrls = ttsAudioCache.get(cacheKey);
       if (!dataUrls) {
@@ -420,27 +468,33 @@ async function speakReply(rawText, bubbleEl = null) {
         syncPlaybackButtons();
         setVoiceStatus(vt("voice_loading_audio"));
 
-        const res = await apiRequest("/api/conversations/text-to-speech", {
+        const res = await apiRequest("/api/conversations/speech", {
           method: "POST",
           body: JSON.stringify({ text: cleaned, language: lang }),
         });
         if (token !== playbackToken) return;
         const chunks = Array.isArray(res?.audio_chunks) ? res.audio_chunks : [];
+        const mimeType = res?.mime_type || "audio/wav";
         if (!chunks.length) {
           throw new Error("empty_audio_chunks");
         }
-        dataUrls = chunks.map((b64) => `data:audio/mp3;base64,${b64}`);
+        dataUrls = chunks.map((b64) => `data:${mimeType};base64,${b64}`);
         ttsAudioCache.set(cacheKey, dataUrls);
       }
       await playAudioChunksSequentially(dataUrls, token);
       return;
-    } catch {
+    } catch (err) {
       if (token !== playbackToken) return;
-      // Fall back to browser speechSynthesis when Sarvam TTS fails
+      const errMsg = err?.message === "audio_playback_failed"
+        ? vt("voice_err_playback_failed")
+        : mapSpeechErrorMessage(err, "voice_err_audio_generation");
+      showTtsNotice(errMsg);
+      await speakWithBrowserTts(cleaned, lang, token, true);
+      return;
     }
   }
 
-  await speakWithBrowserTts(cleaned, lang, token);
+  await speakWithBrowserTts(cleaned, lang, token, false);
 }
 
 function createBubbleElement(senderRole, text) {
@@ -587,7 +641,7 @@ function pickRecorderMimeType() {
   return candidates.find((mime) => window.MediaRecorder.isTypeSupported(mime)) || "";
 }
 
-async function startSarvamRecording() {
+async function startMediaRecording() {
   if (!window.isSecureContext) {
     setVoiceStatus(vt("voice_insecure_context"), true);
     return;
@@ -624,7 +678,7 @@ async function startSarvamRecording() {
       : new MediaRecorder(mediaStream);
   } catch {
     cleanupMediaRecorder();
-    setVoiceStatus(vt("voice_unsupported_stt"), true);
+    setVoiceStatus(vt("voice_err_unsupported_audio"), true);
     return;
   }
 
@@ -650,12 +704,16 @@ async function startSarvamRecording() {
       setVoiceStatus(vt("voice_empty_recording"), true);
       return;
     }
+    if (blob.size > (speechConfig?.max_audio_bytes || MAX_AUDIO_UPLOAD_BYTES)) {
+      setVoiceStatus(vt("voice_err_unsupported_audio"), true);
+      return;
+    }
 
     setVoiceStatus(vt("voice_transcribing"));
     try {
       const lang = getChatLang();
       const result = await apiRequest(
-        `/api/conversations/speech-to-text?language=${encodeURIComponent(lang)}`,
+        `/api/conversations/transcribe?language=${encodeURIComponent(lang)}`,
         {
           method: "POST",
           headers: { "Content-Type": rawMime || "audio/webm" },
@@ -664,13 +722,13 @@ async function startSarvamRecording() {
       );
       const transcript = (result?.transcript || "").trim();
       if (!transcript) {
-        setVoiceStatus(vt("voice_no_speech"), true);
+        setVoiceStatus(vt("voice_err_empty_transcription"), true);
         return;
       }
       showTranscript(transcript);
       await sendMessage(transcript, true);
     } catch (err) {
-      setVoiceStatus(err?.message || vt("voice_failed"), true);
+      setVoiceStatus(mapSpeechErrorMessage(err, "voice_failed"), true);
     }
   };
 
@@ -736,14 +794,6 @@ function startBrowserRecognition() {
   rec.onstart = () => {
     isListening = true;
     syncMicButtons();
-    setVoiceStatus(vt("voice_listening"));
-  };
-
-  rec.onaudiostart = () => {
-    setVoiceStatus(vt("voice_listening"));
-  };
-
-  rec.onspeechstart = () => {
     setVoiceStatus(vt("voice_listening"));
   };
 
@@ -817,11 +867,23 @@ function startBrowserRecognition() {
 
 function startListening() {
   if (isListening) return;
-  if (isSarvamActive()) {
-    startSarvamRecording();
-  } else {
-    startBrowserRecognition();
+  if (speechConfig?.provider === "gemini") {
+    if (!speechConfig.gemini_configured) {
+      setVoiceStatus(vt("voice_err_gemini_key_missing"), true);
+      return;
+    }
+    startMediaRecording();
+    return;
   }
+  if (speechConfig?.provider === "sarvam") {
+    if (!speechConfig.sarvam_configured) {
+      setVoiceStatus(vt("voice_err_gemini_key_missing"), true);
+      return;
+    }
+    startMediaRecording();
+    return;
+  }
+  startBrowserRecognition();
 }
 
 function stopListening() {
@@ -850,10 +912,32 @@ function cancelListening() {
   }
 }
 
-async function clearChatHistory() {
-  if (!window.confirm(vt("clear_chat_confirm"))) return;
+function openClearChatModal() {
+  const modal = document.getElementById("clear-chat-modal");
+  if (!modal) return;
+  updateVoiceLabels();
+  modal.classList.remove("hidden");
+  document.getElementById("clear-modal-cancel")?.focus();
+}
+
+function closeClearChatModal() {
+  if (isClearingChat) return;
+  const modal = document.getElementById("clear-chat-modal");
+  if (!modal) return;
+  modal.classList.add("hidden");
+  document.getElementById("clear-chat-btn")?.focus();
+}
+
+async function confirmClearChat() {
+  if (isClearingChat) return;
   const errEl = document.getElementById("assistant-error");
+  const confirmBtn = document.getElementById("clear-modal-confirm");
+  const cancelBtn = document.getElementById("clear-modal-cancel");
+
   if (errEl) errEl.classList.add("hidden");
+  isClearingChat = true;
+  if (confirmBtn) confirmBtn.disabled = true;
+  if (cancelBtn) cancelBtn.disabled = true;
 
   stopSpeaking(true);
   if (isListening) cancelListening();
@@ -865,8 +949,15 @@ async function clearChatHistory() {
     showTranscript("");
     showTtsNotice("");
     setVoiceStatus(vt("clear_chat_done"));
+    isClearingChat = false;
+    closeClearChatModal();
   } catch {
+    isClearingChat = false;
+    closeClearChatModal();
     setVoiceStatus(vt("clear_chat_error"), true);
+  } finally {
+    if (confirmBtn) confirmBtn.disabled = false;
+    if (cancelBtn) cancelBtn.disabled = false;
   }
 }
 
@@ -886,11 +977,12 @@ async function initAssistantPage() {
       apiRequest("/api/conversations/history"),
       apiRequest("/api/conversations/speech-config").catch(() => ({
         provider: "browser",
+        gemini_configured: false,
         sarvam_configured: false,
       })),
     ]);
 
-    speechConfig = cfg || { provider: "browser", sarvam_configured: false };
+    speechConfig = cfg || { provider: "browser", gemini_configured: false, sarvam_configured: false };
     activeChatLang = history.preferred_language || "en";
     const selectEl = document.getElementById("chat-lang-select");
     if (selectEl) {
@@ -942,7 +1034,26 @@ async function initAssistantPage() {
   document.getElementById("voice-pause-btn")?.addEventListener("click", pauseSpeaking);
   document.getElementById("voice-resume-btn")?.addEventListener("click", resumeSpeaking);
   document.getElementById("voice-stop-speak-btn")?.addEventListener("click", () => stopSpeaking(false));
-  document.getElementById("clear-chat-btn")?.addEventListener("click", clearChatHistory);
+
+  document.getElementById("clear-chat-btn")?.addEventListener("click", openClearChatModal);
+  document.getElementById("clear-modal-cancel")?.addEventListener("click", closeClearChatModal);
+  document.getElementById("clear-modal-confirm")?.addEventListener("click", confirmClearChat);
+  document.getElementById("clear-chat-modal")?.addEventListener("click", (e) => {
+    if (e.target?.id === "clear-chat-modal") closeClearChatModal();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      const modal = document.getElementById("clear-chat-modal");
+      if (modal && !modal.classList.contains("hidden")) {
+        closeClearChatModal();
+      }
+    }
+  });
+
+  window.addEventListener("pagehide", () => {
+    stopSpeaking(true);
+    if (isListening) cancelListening();
+  });
 }
 
 window.addEventListener("DOMContentLoaded", initAssistantPage);

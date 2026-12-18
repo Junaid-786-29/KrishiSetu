@@ -579,3 +579,50 @@ h3 {
 .btn-clear-chat:hover:not(:disabled) {
   background: var(--danger-soft);
 }
+
+.ks-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.ks-modal-backdrop.hidden {
+  display: none;
+}
+
+.ks-modal {
+  width: 100%;
+  max-width: 440px;
+  margin: 0;
+  padding: 1.25rem;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.22);
+}
+
+.ks-modal h2 {
+  margin-top: 0;
+  margin-bottom: 0.5rem;
+  font-size: 1.2rem;
+}
+
+.ks-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  margin-top: 1rem;
+  flex-wrap: wrap;
+}
+
+.btn-danger {
+  background: var(--danger, #b42318);
+  border-color: var(--danger, #b42318);
+  color: #ffffff;
+}
+
+.btn-danger:hover:not(:disabled) {
+  filter: brightness(0.92);
+}

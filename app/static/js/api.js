@@ -55,6 +55,8 @@ export async function apiRequest(url, options = {}) {
     let message = `Request failed (${response.status})`;
     if (typeof detail === "string") {
       message = detail;
+    } else if (detail && typeof detail === "object" && typeof detail.message === "string") {
+      message = detail.message;
     } else if (Array.isArray(detail)) {
       message = detail
         .map((err) => `${(err.loc || []).slice(-1)[0] || "field"}: ${err.msg}`)

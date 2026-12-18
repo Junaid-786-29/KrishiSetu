@@ -65,6 +65,19 @@
     <button id="chat-send-btn" type="submit" class="btn btn-primary" data-i18n="btn_send">Send</button>
   </form>
 </div>
+
+<div id="clear-chat-modal" class="ks-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="clear-modal-title" aria-describedby="clear-modal-desc">
+  <div class="ks-modal card">
+    <h2 id="clear-modal-title" data-i18n="clear_modal_title">Clear current conversation?</h2>
+    <p id="clear-modal-desc" class="muted" data-i18n="clear_modal_desc">
+      Only the current conversation messages will be deleted. Your farmer profile, preferred language, and other account data will be kept.
+    </p>
+    <div class="ks-modal-actions">
+      <button id="clear-modal-cancel" type="button" class="btn btn-secondary" data-i18n="btn_cancel">Cancel</button>
+      <button id="clear-modal-confirm" type="button" class="btn btn-danger" data-i18n="clear_modal_confirm">Confirm Clear</button>
+    </div>
+  </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
