@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+{% block title %}Farmer Profile — KrishiSetu{% endblock %}
+
+{% block content %}
+<section class="card">
+  <h1 data-i18n="profile_title">Farmer Profile</h1>
+  <p class="muted" data-i18n="profile_subtitle">
+    Share basic details about your farm. Only fill what applies to you.
+  </p>
+
+  <div id="onboarding-status" class="alert hidden" role="alert"></div>
+
+  <form id="farmer-onboarding-form" novalidate>
+    <div class="form-section">
+      <h2 data-i18n="section_personal">Personal Information</h2>
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="full_name" data-i18n="label_full_name_req">Full Name *</label>
+          <input id="full_name" name="full_name" class="form-control" type="text" required>
+        </div>
+        <div class="form-group">
+          <label for="age_years" data-i18n="label_age">Age (years)</label>
+          <input id="age_years" name="age_years" class="form-control" type="number" min="18" max="120">
+        </div>
+        <div class="form-group">
+          <label for="gender" data-i18n="label_gender">Gender</label>
+          <select id="gender" name="gender" class="form-control">
+            <option value="" data-i18n="opt_select_optional">Select (optional)</option>
+            <option value="female" data-i18n="opt_female">Female</option>
+            <option value="male" data-i18n="opt_male">Male</option>
+            <option value="other" data-i18n="opt_other">Other</option>
+            <option value="prefer_not_to_say" data-i18n="opt_prefer_not_say">Prefer not to say</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="social_category" data-i18n="label_social_category">Social Category (only where relevant)</label>
+          <select id="social_category" name="social_category" class="form-control">
+            <option value="" data-i18n="opt_select_optional">Select (optional)</option>
+            <option value="General" data-i18n="opt_general">General</option>
+            <option value="OBC" data-i18n="opt_obc">OBC</option>
+            <option value="SC" data-i18n="opt_sc">SC</option>
+            <option value="ST" data-i18n="opt_st">ST</option>
+            <option value="Other" data-i18n="opt_other">Other</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="form-section">
+      <h2 data-i18n="section_location">Location</h2>
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="state" data-i18n="label_state_req">State *</label>
+          <input id="state" name="state" class="form-control" type="text" value="Karnataka" required>
+        </div>
+        <div class="form-group">
+          <label for="district" data-i18n="label_district_req">District *</label>
+          <input id="district" name="district" class="form-control" type="text" placeholder="e.g. Mandya" data-i18n-placeholder="placeholder_district" required>
+        </div>
+        <div class="form-group">
+          <label for="taluk" data-i18n="label_taluk">Taluk</label>
+          <input id="taluk" name="taluk" class="form-control" type="text">
+        </div>
+        <div class="form-group">
+          <label for="village" data-i18n="label_village">Village</label>
+          <input id="village" name="village" class="form-control" type="text">
+        </div>
+        <div class="form-group">
+          <label for="pin_code" data-i18n="label_pin_code">PIN Code</label>
+          <input id="pin_code" name="pin_code" class="form-control" type="text" inputmode="numeric" maxlength="6" placeholder="e.g. 571401" data-i18n-placeholder="placeholder_pin_code">
+        </div>
+      </div>
+    </div>
+
+    <div class="form-section">
+      <h2 data-i18n="section_agriculture">Agriculture</h2>
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="landholding_acres" data-i18n="label_landholding">Landholding (acres)</label>
+          <input id="landholding_acres" name="landholding_acres" class="form-control" type="number" step="0.1" min="0">
+        </div>
+        <div class="form-group">
+          <label for="cultivation_role" data-i18n="label_tenure">Land Ownership / Tenure</label>
+          <select id="cultivation_role" name="cultivation_role" class="form-control">
+            <option value="" data-i18n="opt_select_optional">Select (optional)</option>
+            <option value="owner_cultivator" data-i18n="opt_owner_cultivator">Owner Cultivator</option>
+            <option value="tenant_farmer" data-i18n="opt_tenant_farmer">Tenant Farmer</option>
+            <option value="sharecropper" data-i18n="opt_sharecropper">Sharecropper</option>
+            <option value="allied_sector" data-i18n="opt_allied_sector">Allied Sector (Dairy / Fisheries)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="primary_crop" data-i18n="label_primary_crop">Primary Crop</label>
+          <input id="primary_crop" name="primary_crop" class="form-control" type="text" placeholder="e.g. Ragi" data-i18n-placeholder="placeholder_primary_crop">
+        </div>
+        <div class="form-group">
+          <label for="secondary_crops" data-i18n="label_secondary_crops">Secondary Crops</label>
+          <input id="secondary_crops" name="secondary_crops" class="form-control" type="text" placeholder="e.g. Tur Dal, Maize" data-i18n-placeholder="placeholder_secondary_crops">
+          <p class="form-hint" data-i18n="hint_secondary_crops">Separate multiple crops with commas.</p>
+        </div>
+        <div class="form-group">
+          <label for="irrigation_type" data-i18n="label_irrigation">Irrigation Availability</label>
+          <select id="irrigation_type" name="irrigation_type" class="form-control">
+            <option value="" data-i18n="opt_select_optional">Select (optional)</option>
+            <option value="Rainfed" data-i18n="opt_rainfed">Rainfed</option>
+            <option value="Canal" data-i18n="opt_canal">Canal</option>
+            <option value="Borewell" data-i18n="opt_borewell">Borewell</option>
+            <option value="Drip" data-i18n="opt_drip">Drip</option>
+            <option value="Sprinkler" data-i18n="opt_sprinkler">Sprinkler</option>
+            <option value="Tank" data-i18n="opt_tank">Tank</option>
+            <option value="Other" data-i18n="opt_other">Other</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="farming_activity" data-i18n="label_farming_activity">Farming Activity</label>
+          <select id="farming_activity" name="farming_activity" class="form-control">
+            <option value="" data-i18n="opt_select_optional">Select (optional)</option>
+            <option value="crop_cultivation" data-i18n="opt_crop_cultivation">Crop Cultivation</option>
+            <option value="horticulture" data-i18n="opt_horticulture">Horticulture</option>
+            <option value="dairy" data-i18n="opt_dairy">Dairy</option>
+            <option value="animal_husbandry" data-i18n="opt_animal_husbandry">Animal Husbandry</option>
+            <option value="fisheries" data-i18n="opt_fisheries">Fisheries</option>
+            <option value="mixed" data-i18n="opt_mixed_farming">Mixed Farming</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="form-section">
+      <h2 data-i18n="section_business_readiness">Business &amp; Scheme Readiness</h2>
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="annual_income_range" data-i18n="label_income_range">Annual Income Range</label>
+          <select id="annual_income_range" name="annual_income_range" class="form-control">
+            <option value="" data-i18n="opt_select_optional">Select (optional)</option>
+            <option value="below_1_lakh" data-i18n="opt_below_1_lakh">Below INR 1 Lakh</option>
+            <option value="1_to_3_lakh" data-i18n="opt_1_to_3_lakh">INR 1 Lakh - 3 Lakh</option>
+            <option value="3_to_5_lakh" data-i18n="opt_3_to_5_lakh">INR 3 Lakh - 5 Lakh</option>
+            <option value="above_5_lakh" data-i18n="opt_above_5_lakh">Above INR 5 Lakh</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="food_processing_activity" data-i18n="label_food_processing">Involved in Food Processing?</label>
+          <select id="food_processing_activity" name="food_processing_activity" class="form-control">
+            <option value="" data-i18n="opt_select_optional">Select (optional)</option>
+            <option value="true" data-i18n="opt_yes">Yes</option>
+            <option value="false" data-i18n="opt_no">No</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="fruits_id_registered" data-i18n="label_fruits_id">FRUITS ID Registered? (Karnataka)</label>
+          <select id="fruits_id_registered" name="fruits_id_registered" class="form-control">
+            <option value="" data-i18n="opt_not_sure_skip">Not sure / Skip</option>
+            <option value="true" data-i18n="opt_yes">Yes</option>
+            <option value="false" data-i18n="opt_no">No</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="land_ownership_verified" data-i18n="label_rtc_records">Do you hold RTC / Pahani land records?</label>
+          <select id="land_ownership_verified" name="land_ownership_verified" class="form-control">
+            <option value="" data-i18n="opt_not_sure_skip">Not sure / Skip</option>
+            <option value="true" data-i18n="opt_yes">Yes</option>
+            <option value="false" data-i18n="opt_no">No</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="business-conditional-fields" class="card card-muted hidden">
+        <h3 data-i18n="section_food_processing_details">Food Processing Business Details</h3>
+        <div class="grid-2">
+          <div class="form-group">
+            <label for="business_intent" data-i18n="label_business_intent">Business Intent</label>
+            <input id="business_intent" name="business_intent" class="form-control" type="text" placeholder="e.g. Millet flour unit" data-i18n-placeholder="placeholder_business_intent">
+          </div>
+          <div class="form-group">
+            <label for="plant_machinery_investment_inr" data-i18n="label_machinery_investment">Machinery Investment (INR)</label>
+            <input id="plant_machinery_investment_inr" name="plant_machinery_investment_inr" class="form-control" type="number" min="0">
+          </div>
+          <div class="form-group">
+            <label for="annual_turnover_inr" data-i18n="label_annual_turnover">Annual Business Turnover (INR)</label>
+            <input id="annual_turnover_inr" name="annual_turnover_inr" class="form-control" type="number" min="0">
+          </div>
+          <div class="form-group">
+            <label for="odop_aligned" data-i18n="label_odop_aligned">Aligned with District ODOP Product?</label>
+            <select id="odop_aligned" name="odop_aligned" class="form-control">
+              <option value="" data-i18n="opt_not_sure">Not sure</option>
+              <option value="true" data-i18n="opt_yes">Yes</option>
+              <option value="false" data-i18n="opt_no">No</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="actions-row">
+      <button id="onboarding-submit" type="submit" class="btn btn-primary" data-i18n="btn_save_review_profile">Save &amp; Review Profile</button>
+      <a href="/dashboard" class="btn btn-secondary" data-i18n="btn_cancel">Cancel</a>
+    </div>
+  </form>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/static/js/onboarding.js"></script>
+{% endblock %}

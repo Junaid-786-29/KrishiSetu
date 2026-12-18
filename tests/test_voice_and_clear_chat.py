@@ -1,0 +1,267 @@
+import asyncio
+import base64
+import json
+import unittest
+from unittest.mock import patch
+
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event, select
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.database import Base, get_db
+from app.main import app
+from app.models import ConversationMessage, ConversationSession, Farmer
+from app.routers.conversations import (
+    ConversationLanguageRequest,
+    ConversationMessageRequest,
+    TextToSpeechRequest,
+    _stt_rate_limiter,
+    _tts_rate_limiter,
+    clear_portal_history_endpoint,
+    get_portal_history_endpoint,
+    get_speech_config_endpoint,
+    send_portal_message_endpoint,
+    text_to_speech_endpoint,
+    update_portal_language_endpoint,
+)
+from app.services.auth_service import create_staff_or_admin_user, register_farmer_account
+from app.services.conversation_service import get_or_create_conversation_session, handle_incoming_message
+from app.services.speech_service import (
+    SpeechConfig,
+    SpeechConfigurationError,
+    SpeechProviderError,
+    get_sanitized_speech_status,
+    synthesize_speech_with_sarvam,
+    transcribe_audio_with_sarvam,
+)
+
+
+def _create_in_memory_session_factory():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+
+    @event.listens_for(engine, "connect")
+    def _fk_on(dbapi_conn, _record) -> None:
+        cursor = dbapi_conn.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    Base.metadata.create_all(bind=engine)
+    return sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)
+
+
+class _FakeHttpResponse:
+    def __init__(self, payload: dict) -> None:
+        self._raw = json.dumps(payload).encode("utf-8")
+
+    def read(self) -> bytes:
+        return self._raw
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        return None
+
+
+def _sarvam_test_config(api_key: str = "test-secret-key", max_audio_bytes: int = 1024 * 1024) -> SpeechConfig:
+    return SpeechConfig(
+        provider="sarvam",
+        sarvam_api_key=api_key,
+        stt_model="saaras:v4",
+        tts_model="bulbul:v4-flash",
+        speaker_en="simran_en_customer",
+        speaker_kn="shubh_enhi_ads",
+        speaker_hi="ishita_hi_devotional",
+        max_audio_bytes=max_audio_bytes,
+        timeout_seconds=10.0,
+    )
+
+
+class TestSpeechService(unittest.TestCase):
+    def test_sanitized_speech_status_never_exposes_api_key(self) -> None:
+        cfg = _sarvam_test_config(api_key="super-secret-value-123")
+        status_payload = get_sanitized_speech_status(cfg)
+        self.assertEqual(status_payload["provider"], "sarvam")
+        self.assertTrue(status_payload["sarvam_configured"])
+        self.assertNotIn("super-secret-value-123", json.dumps(status_payload))
+
+    def test_transcribe_audio_with_sarvam_mocked_and_validations(self) -> None:
+        cfg = _sarvam_test_config()
+        captured_urls: list[str] = []
+
+        def _fake_urlopen(req, timeout=None):
+            captured_urls.append(req.full_url)
+            self.assertEqual(req.get_header("Api-subscription-key"), "test-secret-key")
+            return _FakeHttpResponse({"transcript": "ನನ್ನ ಯೋಜನೆಗಳನ್ನು ತೋರಿಸಿ"})
+
+        with patch("app.services.speech_service.urllib_request.urlopen", side_effect=_fake_urlopen):
+            res = transcribe_audio_with_sarvam(
+                audio_bytes=b"OggS-fake-audio-payload",
+                content_type="audio/webm;codecs=opus",
+                language="kn",
+                config=cfg,
+            )
+
+        self.assertEqual(captured_urls, ["https://api.sarvam.ai/speech-to-text"])
+        self.assertEqual(res["transcript"], "ನನ್ನ ಯೋಜನೆಗಳನ್ನು ತೋರಿಸಿ")
+        self.assertEqual(res["language_code"], "kn-IN")
+
+        with self.assertRaises(SpeechConfigurationError):
+            transcribe_audio_with_sarvam(b"abc", "audio/webm", "en", config=_sarvam_test_config(api_key=""))
+        with self.assertRaises(SpeechConfigurationError):
+            transcribe_audio_with_sarvam(b"", "audio/webm", "en", config=cfg)
+        with self.assertRaises(SpeechConfigurationError):
+            transcribe_audio_with_sarvam(b"abc", "application/pdf", "en", config=cfg)
+        with self.assertRaises(SpeechConfigurationError):
+            transcribe_audio_with_sarvam(b"x" * 2048, "audio/webm", "en", config=_sarvam_test_config(max_audio_bytes=512))
+
+    def test_synthesize_speech_with_sarvam_chunking_and_validation(self) -> None:
+        cfg = _sarvam_test_config()
+        sample_b64 = base64.b64encode(b"ID3-fake-mp3-data").decode("ascii")
+        calls: list[dict] = []
+
+        def _fake_urlopen(req, timeout=None):
+            calls.append(json.loads(req.data.decode("utf-8")))
+            return _FakeHttpResponse({"audios": [sample_b64]})
+
+        long_text = " ".join(["यह एक परीक्षण वाक्य है।"] * 35)
+        with patch("app.services.speech_service.urllib_request.urlopen", side_effect=_fake_urlopen):
+            res = synthesize_speech_with_sarvam(text=long_text, language="hi", config=cfg)
+
+        self.assertGreater(len(calls), 1)
+        self.assertEqual(calls[0]["language_code"], "hi-IN")
+        self.assertEqual(calls[0]["speaker"], "ishita_hi_devotional")
+        self.assertEqual(calls[0]["model"], "bulbul:v4-flash")
+        self.assertEqual(res["audio_chunks"], [sample_b64] * len(calls))
+
+        with self.assertRaises(SpeechConfigurationError):
+            synthesize_speech_with_sarvam("hello", "en", config=_sarvam_test_config(api_key=""))
+
+        with patch(
+            "app.services.speech_service.urllib_request.urlopen",
+            return_value=_FakeHttpResponse({"audios": ["not-valid-base64!!!"]}),
+        ):
+            with self.assertRaises(SpeechProviderError):
+                synthesize_speech_with_sarvam("hello", "en", config=cfg)
+
+
+class TestClearChatAndSpeechEndpoints(unittest.TestCase):
+    def setUp(self) -> None:
+        self.SessionLocal = _create_in_memory_session_factory()
+        _stt_rate_limiter._events.clear()
+        _tts_rate_limiter._events.clear()
+
+    def test_clear_portal_history_preserves_language_profile_other_channels_and_other_farmers(self) -> None:
+        with self.SessionLocal() as db:
+            user_a = register_farmer_account(
+                db,
+                username="farmer_clear_a",
+                password="StrongPassword123!",
+                full_name="Farmer A",
+                district="Mandya",
+                phone="9876500011",
+            )
+            user_b = register_farmer_account(
+                db,
+                username="farmer_clear_b",
+                password="StrongPassword123!",
+                full_name="Farmer B",
+                district="Mysuru",
+                phone="9876500022",
+            )
+
+            update_portal_language_endpoint(
+                ConversationLanguageRequest(language="kn"),
+                current_user=user_a,
+                db=db,
+            )
+            send_portal_message_endpoint(
+                ConversationMessageRequest(message_text="Show schemes"),
+                current_user=user_a,
+                db=db,
+            )
+            send_portal_message_endpoint(
+                ConversationMessageRequest(message_text="Show schemes"),
+                current_user=user_b,
+                db=db,
+            )
+
+            farmer_a = db.scalar(select(Farmer).where(Farmer.user_id == user_a.id))
+            wa_session = get_or_create_conversation_session(db, channel="whatsapp", farmer_id=farmer_a.id)
+            handle_incoming_message(db, wa_session, "hello")
+
+            cleared = clear_portal_history_endpoint(current_user=user_a, db=db)
+            self.assertEqual(cleared["preferred_language"], "kn")
+            self.assertTrue(cleared["language_selected"])
+            self.assertGreaterEqual(cleared["deleted_messages"], 2)
+
+            history_a = get_portal_history_endpoint(current_user=user_a, db=db)
+            self.assertEqual(history_a["messages"], [])
+            self.assertEqual(history_a["preferred_language"], "kn")
+
+            history_b = get_portal_history_endpoint(current_user=user_b, db=db)
+            self.assertGreaterEqual(len(history_b["messages"]), 2)
+
+            wa_msgs = db.scalars(
+                select(ConversationMessage).where(ConversationMessage.session_id == wa_session.id)
+            ).all()
+            self.assertGreaterEqual(len(wa_msgs), 2)
+
+            refreshed_farmer_a = db.scalar(select(Farmer).where(Farmer.id == farmer_a.id))
+            self.assertEqual(refreshed_farmer_a.full_name, "Farmer A")
+
+    def test_speech_endpoints_rate_limiting_and_rbac(self) -> None:
+        with self.SessionLocal() as db:
+            farmer_user = register_farmer_account(
+                db,
+                username="farmer_voice_1",
+                password="StrongPassword123!",
+                full_name="Voice Farmer",
+                district="Hassan",
+                phone="9876500033",
+            )
+            create_staff_or_admin_user(
+                db,
+                username="officer_voice",
+                password="StrongPassword123!",
+                role="department_officer",
+            )
+
+            status_res = get_speech_config_endpoint(current_user=farmer_user, db=db)
+            self.assertIn(status_res["provider"], {"browser", "sarvam"})
+
+            _tts_rate_limiter._events[f"tts:{farmer_user.id}"] = [9e18] * 30
+            with self.assertRaises(HTTPException) as ctx:
+                text_to_speech_endpoint(
+                    TextToSpeechRequest(text="Hello farmer", language="en"),
+                    current_user=farmer_user,
+                    db=db,
+                )
+            self.assertEqual(ctx.exception.status_code, 429)
+
+        def _override_get_db():
+            with self.SessionLocal() as session:
+                yield session
+
+        app.dependency_overrides[get_db] = _override_get_db
+        try:
+            client = TestClient(app)
+            login_res = client.post(
+                "/api/auth/login",
+                json={"username": "officer_voice", "password": "StrongPassword123!"},
+            )
+            self.assertEqual(login_res.status_code, 200)
+            token = login_res.json()["access_token"]
+            forbidden = client.delete(
+                "/api/conversations/history",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            self.assertEqual(forbidden.status_code, 403)
+        finally:
+            app.dependency_overrides.clear()

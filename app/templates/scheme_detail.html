@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Scheme Details — KrishiSetu{% endblock %}
+
+{% block content %}
+<div id="scheme-detail-root" data-scheme-id="{{ scheme_id }}">
+  <div class="actions-row" style="margin-top:0;margin-bottom:1rem;">
+    <a class="btn btn-secondary" href="/schemes" data-i18n="btn_back_schemes">← Back to Schemes</a>
+  </div>
+
+  <div id="detail-loading" class="alert" data-i18n="loading_scheme_detail">Loading scheme details...</div>
+  <div id="detail-error" class="alert alert-danger hidden" role="alert"></div>
+
+  <div id="detail-content" class="hidden">
+    <section class="card hero-card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;flex-wrap:wrap;">
+        <div>
+          <h1 id="detail-name"></h1>
+          <p id="detail-dept" class="muted"></p>
+        </div>
+        <span id="detail-status-badge" class="badge"></span>
+      </div>
+      <div id="detail-status-warning" class="alert alert-warning hidden" style="margin-top:0.75rem;"></div>
+      <p id="detail-description"></p>
+    </section>
+
+    <section id="detail-assessment-section" class="card hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+        <h2 data-i18n="heading_prelim_eligibility">Your Preliminary Eligibility</h2>
+        <span id="detail-outcome-badge" class="badge"></span>
+      </div>
+      <div class="alert" style="margin-top:0.75rem;" data-i18n="eligibility_disclaimer">
+        Eligibility results are preliminary guidance based on your profile and do not represent official government approval.
+      </div>
+      <p id="detail-explanation"></p>
+
+      <div class="grid-2">
+        <div>
+          <h3 data-i18n="heading_matched_criteria">Matched Criteria</h3>
+          <ul id="detail-matched" class="criteria-list"></ul>
+        </div>
+        <div>
+          <h3 data-i18n="heading_unmet_criteria">Unmet Criteria</h3>
+          <ul id="detail-unmet" class="criteria-list"></ul>
+        </div>
+      </div>
+      <div style="margin-top:1rem;">
+        <h3 data-i18n="heading_missing_info">Missing Information</h3>
+        <ul id="detail-unknown" class="criteria-list"></ul>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <article class="card">
+        <h2 data-i18n="heading_benefits">Benefits</h2>
+        <ul id="detail-benefits" class="criteria-list"></ul>
+      </article>
+      <article class="card">
+        <h2 data-i18n="heading_eligibility_summary">Eligibility Summary</h2>
+        <p id="detail-eligibility-summary"></p>
+      </article>
+    </section>
+
+    <section class="card">
+      <h2 data-i18n="heading_required_docs_prep">Required Documents &amp; Preparation</h2>
+      <ul id="detail-documents" class="criteria-list"></ul>
+      <div class="actions-row">
+        <a class="btn btn-primary" href="/schemes/{{ scheme_id }}/readiness" data-i18n="btn_check_readiness">Check Document Readiness</a>
+        <a class="btn btn-secondary" href="/schemes/{{ scheme_id }}/action-plan" data-i18n="btn_view_action_plan">View Application Action Plan</a>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 data-i18n="heading_official_source_apply">Official Source &amp; Application</h2>
+      <p><strong data-i18n="label_official_source">Official Source:</strong> <a id="detail-official-source" href="#" target="_blank" rel="noopener noreferrer"></a></p>
+      <p><strong data-i18n="label_last_verified">Last Verified:</strong> <span id="detail-verified-at"></span></p>
+      <div class="actions-row">
+        <a id="detail-apply-link" class="btn btn-primary" href="#" target="_blank" rel="noopener noreferrer" data-i18n="btn_go_official_portal">Go to Official Application Portal</a>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/static/js/scheme_detail.js"></script>
+{% endblock %}

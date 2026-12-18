@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Schemes — KrishiSetu{% endblock %}
+
+{% block content %}
+<h1 data-i18n="schemes_title">Government Schemes</h1>
+<p class="muted" data-i18n="eligibility_disclaimer">
+  Eligibility results are preliminary guidance based on your profile and do not represent official government approval.
+</p>
+
+<section class="card">
+  <h2 data-i18n="heading_filter_schemes">Filter Schemes</h2>
+  <div class="grid-2">
+    <div class="form-group">
+      <label for="filter-scope" data-i18n="label_scheme_scope">Scheme Scope</label>
+      <select id="filter-scope" class="form-control">
+        <option value="" data-i18n="opt_all_scope">All (Central &amp; Karnataka)</option>
+        <option value="All India" data-i18n="opt_central_scope">Central (All India)</option>
+        <option value="Karnataka" data-i18n="opt_karnataka_scope">Karnataka State</option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label for="filter-category" data-i18n="label_category">Category</label>
+      <select id="filter-category" class="form-control">
+        <option value="" data-i18n="opt_all_categories">All Categories</option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label for="filter-status" data-i18n="label_operational_status">Operational Status</label>
+      <select id="filter-status" class="form-control">
+        <option value="" data-i18n="opt_all_available">All Available</option>
+        <option value="active" data-i18n="opt_active">Active</option>
+        <option value="unconfirmed" data-i18n="opt_unconfirmed_warn">Unconfirmed (with warning)</option>
+      </select>
+    </div>
+
+    <div class="form-group" style="display:flex;align-items:center;gap:0.6rem;padding-top:1.75rem;">
+      <input id="filter-synthetic" type="checkbox" style="width:22px;height:22px;">
+      <label for="filter-synthetic" style="margin:0;" data-i18n="label_include_demo">Include illustrative demo schemes</label>
+    </div>
+  </div>
+</section>
+
+<div id="schemes-loading" class="alert" data-i18n="loading_schemes">Loading schemes...</div>
+<div id="schemes-error" class="alert alert-danger hidden" role="alert"></div>
+<div id="schemes-empty" class="card hidden">
+  <p class="muted" data-i18n="empty_schemes">No schemes match the selected filters.</p>
+</div>
+<div id="schemes-list"></div>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/static/js/schemes.js"></script>
+{% endblock %}

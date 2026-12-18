@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Application Action Plan — KrishiSetu{% endblock %}
+
+{% block content %}
+<div id="action-plan-root" data-scheme-id="{{ scheme_id }}">
+  <div class="actions-row" style="margin-top:0;margin-bottom:1rem;">
+    <a class="btn btn-secondary" href="/schemes/{{ scheme_id }}" data-i18n="btn_back_scheme">← Back to Scheme</a>
+    <a class="btn btn-secondary" href="/schemes/{{ scheme_id }}/readiness" data-i18n="btn_doc_readiness">Document Readiness</a>
+  </div>
+
+  <h1 data-i18n="action_plan_title">Application Action Plan</h1>
+  <div id="plan-loading" class="alert" data-i18n="loading_action_plan">Generating preparation plan...</div>
+  <div id="plan-error" class="alert alert-danger hidden" role="alert"></div>
+  <div id="plan-empty" class="card hidden">
+    <p class="muted" data-i18n="empty_action_plan_profile">Create your farmer profile first to generate a personalized action plan.</p>
+    <a class="btn btn-primary" href="/onboarding" data-i18n="btn_create_farmer_profile">Create Farmer Profile</a>
+  </div>
+
+  <div id="plan-content" class="hidden">
+    <section class="card hero-card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.5rem;flex-wrap:wrap;">
+        <h2 id="plan-scheme-name"></h2>
+        <span id="plan-eligibility-badge" class="badge"></span>
+      </div>
+      <div id="plan-status-warning" class="alert alert-warning hidden"></div>
+      <div id="plan-submission-notice" class="alert"></div>
+      <p><strong data-i18n="label_doc_readiness_colon">Document Readiness:</strong> <span id="plan-readiness-pct"></span></p>
+      <div id="plan-track-status" class="alert hidden" role="alert"></div>
+      <div class="actions-row">
+        <button id="plan-track-btn" type="button" class="btn btn-primary" data-i18n="btn_track_application">Track This Application</button>
+        <a class="btn btn-secondary" href="/applications" data-i18n="btn_view_my_apps">View My Applications</a>
+      </div>
+    </section>
+
+    <section id="plan-steps"></section>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/static/js/action_plan.js"></script>
+{% endblock %}

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Register — KrishiSetu{% endblock %}
+
+{% block content %}
+<section class="card" style="max-width:560px;margin:1rem auto;">
+  <h1 data-i18n="register_title">Create Farmer Account</h1>
+  <p class="muted" data-i18n="register_subtitle">Register to save your farm profile, check scheme readiness, and track applications.</p>
+
+  <div id="register-error" class="alert alert-danger hidden" role="alert"></div>
+
+  <form id="register-form">
+    <div class="form-group">
+      <label for="reg-full-name" data-i18n="label_full_name_req">Full Name *</label>
+      <input id="reg-full-name" name="full_name" class="form-control" type="text" required minlength="2">
+    </div>
+    <div class="grid-2">
+      <div class="form-group">
+        <label for="reg-state" data-i18n="label_state_req">State *</label>
+        <input id="reg-state" name="state" class="form-control" type="text" value="Karnataka" required>
+      </div>
+      <div class="form-group">
+        <label for="reg-district" data-i18n="label_district_req">District *</label>
+        <input id="reg-district" name="district" class="form-control" type="text" placeholder="e.g. Mandya" data-i18n-placeholder="placeholder_district" required>
+      </div>
+    </div>
+    <div class="form-group">
+      <label for="reg-username" data-i18n="label_username">Username *</label>
+      <input id="reg-username" name="username" class="form-control" type="text" required minlength="3" autocomplete="username">
+      <p class="form-hint" data-i18n="hint_username">Letters, numbers, dots, underscores, or hyphens.</p>
+    </div>
+    <div class="form-group">
+      <label for="reg-password" data-i18n="label_password">Password *</label>
+      <input id="reg-password" name="password" class="form-control" type="password" required minlength="8" autocomplete="new-password">
+      <p class="form-hint" data-i18n="hint_password">Minimum 8 characters.</p>
+    </div>
+    <div class="actions-row">
+      <button id="register-submit" type="submit" class="btn btn-primary btn-block" data-i18n="register_btn">Create Account</button>
+    </div>
+  </form>
+
+  <p style="margin-top:1rem;">
+    <span data-i18n="already_registered_prompt">Already registered?</span>
+    <a href="/login" data-i18n="login_link">Sign in</a>
+  </p>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/static/js/register.js"></script>
+{% endblock %}

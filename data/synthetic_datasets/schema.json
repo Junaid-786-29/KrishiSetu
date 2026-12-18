@@ -1,0 +1,52 @@
+{
+  "generator_seed": 20261217,
+  "synthetic_only": true,
+  "counts": {
+    "fruits_farmers": 5000,
+    "kdca_crop_records": 10000
+  },
+  "join_key": "fruits_id",
+  "fruits_columns": [
+    "fruits_id",
+    "farmer_name",
+    "age_years",
+    "gender",
+    "social_category",
+    "mobile_contact",
+    "mobile_contactable",
+    "state",
+    "district",
+    "taluk",
+    "village",
+    "pin_code",
+    "landholding_acres",
+    "cultivation_role",
+    "land_ownership_status",
+    "bank_account_available",
+    "fruits_registration_status",
+    "profile_last_updated",
+    "record_source",
+    "is_synthetic"
+  ],
+  "kdca_columns": [
+    "kdca_record_id",
+    "fruits_id",
+    "survey_number",
+    "hissa_number",
+    "crop_year",
+    "season",
+    "crop_name",
+    "cultivated_area_acres",
+    "irrigation_type",
+    "sowing_month",
+    "cultivation_status",
+    "assessment_date",
+    "record_source",
+    "is_synthetic"
+  ],
+  "notes": [
+    "All mobile_contact values are non-routable SYNTH-MOB handles; mobile_contactable is false.",
+    "KDCA is one-to-many at farmer level; do not assume one KDCA row per farmer.",
+    "District weights and category distributions are illustrative, not official statistics."
+  ]
+}

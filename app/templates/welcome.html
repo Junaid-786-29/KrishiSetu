@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Welcome — KrishiSetu{% endblock %}
+
+{% block content %}
+<section class="card hero-card">
+  <p class="muted" data-i18n="brand_tagline">Farmer Scheme Discovery &amp; Eligibility Guide</p>
+  <h1 data-i18n="welcome_title">Find agricultural schemes suited to your farm</h1>
+  <p data-i18n="welcome_subtitle">
+    KrishiSetu helps Karnataka farmers check scheme eligibility, understand required documents,
+    and reach official application portals.
+  </p>
+
+  <div class="card card-muted" style="margin-top:1.25rem;">
+    <h2 data-i18n="choose_language">Choose your preferred language</h2>
+    <div class="actions-row">
+      <button type="button" class="btn btn-secondary" data-lang-btn="en">English</button>
+      <button type="button" class="btn btn-secondary" data-lang-btn="kn">ಕನ್ನಡ (Kannada)</button>
+    </div>
+  </div>
+
+  <div class="actions-row">
+    <a class="btn btn-primary" href="/onboarding" data-i18n="get_started">Get Started</a>
+    <a class="btn btn-secondary" href="/schemes" data-i18n="browse_schemes">Browse Schemes</a>
+  </div>
+</section>
+
+<section class="grid-2">
+  <article class="card">
+    <h2 data-i18n="welcome_step_title">Simple 3-Step Flow</h2>
+    <p class="muted">
+      <span data-i18n="welcome_step_1">1. Share basic farm details.</span><br>
+      <span data-i18n="welcome_step_2">2. Review your profile completeness.</span><br>
+      <span data-i18n="welcome_step_3">3. Discover matched schemes and official links.</span>
+    </p>
+  </article>
+  <article class="card">
+    <h2 data-i18n="welcome_transparent_title">Transparent Guidance</h2>
+    <p class="muted" data-i18n="welcome_transparent_desc">
+      KrishiSetu uses deterministic rules from official sources and clearly separates preliminary
+      matches from final government approval.
+    </p>
+  </article>
+</section>
+{% endblock %}

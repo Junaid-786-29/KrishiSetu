@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Confirm Profile — KrishiSetu{% endblock %}
+
+{% block content %}
+<section class="card">
+  <h1 data-i18n="confirm_title">Confirm Your Profile</h1>
+
+  <div id="confirm-loading" class="alert" data-i18n="loading_profile">Loading profile details...</div>
+  <div id="confirm-error" class="alert alert-danger hidden" role="alert"></div>
+  <div id="confirm-empty" class="alert alert-warning hidden">
+    <span data-i18n="no_profile_found">No farmer profile found yet.</span>
+    <a href="/onboarding" data-i18n="btn_create_profile">Create your profile</a>
+  </div>
+
+  <div id="confirm-content" class="hidden">
+    <div class="alert alert-warning" data-i18n="self_reported_notice">
+      All details shown here are self-reported and are not government-verified.
+    </div>
+
+    <div class="card card-muted">
+      <h2 data-i18n="heading_profile_completeness">Profile Completeness</h2>
+      <p id="confirm-pct-text" style="font-weight:700;"></p>
+      <div class="progress-track">
+        <div id="confirm-pct-bar" class="progress-fill" style="width:0%;"></div>
+      </div>
+      <h3 style="margin-top:1rem;" data-i18n="heading_missing_info">Missing Information</h3>
+      <ul id="confirm-missing-list" class="criteria-list"></ul>
+    </div>
+
+    <div class="card">
+      <h2 data-i18n="heading_entered_info">Entered Information</h2>
+      <ul id="confirm-summary-list" class="summary-list"></ul>
+    </div>
+
+    <div class="actions-row">
+      <a class="btn btn-secondary" href="/onboarding?edit=1" data-i18n="btn_edit_profile">Edit Profile</a>
+      <a class="btn btn-primary" href="/dashboard" data-i18n="btn_go_dashboard">Go to Dashboard</a>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/static/js/profile_confirm.js"></script>
+{% endblock %}

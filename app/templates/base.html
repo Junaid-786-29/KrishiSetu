@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}KrishiSetu{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content" data-i18n="skip_to_content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 22V12"></path>
+            <path d="M12 12C12 7 16 4 21 4C21 9 18 13 12 12Z"></path>
+            <path d="M12 14C12 9 8 6 3 6C3 11 6 15 12 14Z"></path>
+          </svg>
+        </span>
+        <span>KrishiSetu</span>
+      </a>
+
+      <div style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap;">
+        <div id="auth-header-controls" style="display:flex;align-items:center;gap:0.45rem;">
+          <a href="/login" class="lang-btn" style="text-decoration:none;" data-i18n="login_btn">Sign In</a>
+        </div>
+        <div class="lang-switch" role="group" aria-label="Language selection">
+          <button type="button" class="lang-btn active" data-lang-btn="en" aria-pressed="true">English</button>
+          <button type="button" class="lang-btn" data-lang-btn="kn" aria-pressed="false">ಕನ್ನಡ</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  {% include "partials/nav.html" %}
+
+  <main id="main-content" class="container">
+    {% block content %}{% endblock %}
+  </main>
+
+  <script type="module" src="/static/js/app.js"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

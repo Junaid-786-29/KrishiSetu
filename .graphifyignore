@@ -1,0 +1,16 @@
+.git/
+.venv/
+venv/
+env/
+__pycache__/
+.env
+.env.*
+!.env.example
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+graphify-out/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/

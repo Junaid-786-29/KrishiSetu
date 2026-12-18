@@ -1,0 +1,20 @@
+<nav class="main-nav" aria-label="Primary Navigation">
+  <a href="/" class="nav-link {% if active_page == 'welcome' %}active{% endif %}">
+    <span data-i18n="nav_home">Home</span>
+  </a>
+  <a href="/onboarding" class="nav-link {% if active_page == 'profile' %}active{% endif %}">
+    <span data-i18n="nav_profile">Profile</span>
+  </a>
+  <a href="/dashboard" class="nav-link {% if active_page == 'dashboard' %}active{% endif %}">
+    <span data-i18n="nav_dashboard">Dashboard</span>
+  </a>
+  <a href="/schemes" class="nav-link {% if active_page == 'schemes' %}active{% endif %}">
+    <span data-i18n="nav_schemes">Schemes</span>
+  </a>
+  <a href="/applications" class="nav-link {% if active_page == 'applications' %}active{% endif %}">
+    <span data-i18n="nav_applications">Applications</span>
+  </a>
+  <a href="/assistant" class="nav-link {% if active_page == 'assistant' %}active{% endif %}">
+    <span data-i18n="nav_assistant">Assistant</span>
+  </a>
+</nav>

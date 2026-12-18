@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}My Applications — KrishiSetu{% endblock %}
+
+{% block content %}
+<h1 data-i18n="applications_title">My Applications</h1>
+
+<div class="alert alert-warning" data-i18n="applications_self_reported_notice">
+  Application information is self-reported by the farmer. KrishiSetu is not connected to government application systems and does not independently verify application status.
+</div>
+
+<div id="apps-loading" class="alert" data-i18n="loading_applications">Loading your applications...</div>
+<div id="apps-error" class="alert alert-danger hidden" role="alert"></div>
+<div id="apps-no-farmer" class="card hidden">
+  <p class="muted" data-i18n="empty_apps_profile">Create your farmer profile first to track scheme applications.</p>
+  <a class="btn btn-primary" href="/onboarding" data-i18n="btn_create_farmer_profile">Create Farmer Profile</a>
+</div>
+
+<div id="apps-content" class="hidden">
+  <section class="card">
+    <h2 data-i18n="heading_start_tracking">Start Tracking an Application</h2>
+    <div id="app-create-status" class="alert hidden" role="alert"></div>
+    <form id="app-create-form">
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="app-scheme-id" data-i18n="label_scheme_req">Scheme *</label>
+          <select id="app-scheme-id" name="scheme_id" class="form-control" required>
+            <option value="" data-i18n="opt_select_scheme">Select a scheme</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="app-initial-status" data-i18n="label_current_status_req">Current Status *</label>
+          <select id="app-initial-status" name="status" class="form-control" required>
+            <option value="draft" data-i18n="status_draft">Draft</option>
+            <option value="preparing" selected data-i18n="status_preparing">Preparing</option>
+            <option value="submitted" data-i18n="status_submitted">Submitted</option>
+            <option value="under_review" data-i18n="status_under_review">Under Review</option>
+            <option value="approved" data-i18n="status_approved">Approved</option>
+            <option value="rejected" data-i18n="status_rejected">Rejected</option>
+            <option value="disbursed" data-i18n="status_disbursed">Disbursed</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="app-ref-number" data-i18n="label_app_ref_number">Application Reference Number (optional)</label>
+          <input id="app-ref-number" name="reference_number" class="form-control" type="text" placeholder="e.g. Official portal acknowledgement ID" data-i18n-placeholder="placeholder_app_ref">
+        </div>
+        <div class="form-group">
+          <label for="app-date" data-i18n="label_app_date">Application Date (optional)</label>
+          <input id="app-date" name="application_date" class="form-control" type="date">
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="app-notes" data-i18n="label_notes_opt">Notes (optional)</label>
+        <input id="app-notes" name="farmer_notes" class="form-control" type="text" placeholder="e.g. Applied at RSK / JanSamarth" data-i18n-placeholder="placeholder_app_notes">
+      </div>
+      <button type="submit" class="btn btn-primary" data-i18n="btn_add_tracking">Add Tracking Record</button>
+    </form>
+  </section>
+
+  <section>
+    <h2 data-i18n="heading_tracked_apps">Tracked Applications</h2>
+    <div id="apps-empty" class="card hidden">
+      <p class="muted" data-i18n="empty_tracked_apps">You have not added any application tracking records yet.</p>
+    </div>
+    <div id="apps-list"></div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/static/js/applications.js"></script>
+{% endblock %}

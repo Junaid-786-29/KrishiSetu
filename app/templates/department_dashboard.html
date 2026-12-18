@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}Department Dashboard — KrishiSetu{% endblock %}
+
+{% block content %}
+<div class="dept-header">
+  <h1 data-i18n="dept_dashboard_title">Department Oversight Dashboard</h1>
+  <div class="actions-row" style="margin-top:0.25rem;margin-bottom:1rem;">
+    <a class="btn btn-secondary" href="/schemes" data-i18n="browse_schemes">Browse Schemes</a>
+  </div>
+</div>
+
+<section class="alert alert-warning" data-i18n="dept_data_notice">
+  Figures combine system-recorded scheme/eligibility data, farmer self-reported application/document statuses, and synthetic Demonstration Data. Self-reported statuses are not government-verified.
+</section>
+
+<div id="dept-loading" class="alert" data-i18n="loading_dept_analytics">Loading department analytics...</div>
+<div id="dept-error" class="alert alert-danger hidden" role="alert"></div>
+
+<section id="dept-filters-card" class="card hidden">
+  <h2 data-i18n="dept_filters_title">Filter Reports</h2>
+  <form id="dept-filter-form">
+    <div class="grid-2">
+      <div class="form-group">
+        <label for="dept-filter-district" data-i18n="label_district">District</label>
+        <select id="dept-filter-district" name="district" class="form-control">
+          <option value="" data-i18n="opt_all_districts">All Districts</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="dept-filter-start" data-i18n="label_start_date">Start Date</label>
+        <input id="dept-filter-start" name="start_date" class="form-control" type="date">
+      </div>
+      <div class="form-group">
+        <label for="dept-filter-end" data-i18n="label_end_date">End Date</label>
+        <input id="dept-filter-end" name="end_date" class="form-control" type="date">
+      </div>
+    </div>
+    <div class="actions-row">
+      <button type="submit" class="btn btn-primary" data-i18n="apply_filters">Apply Filters</button>
+      <button id="dept-filter-reset" type="button" class="btn btn-secondary" data-i18n="reset_filters">Clear Filters</button>
+    </div>
+  </form>
+</section>
+
+<div id="dept-empty-state" class="card hidden">
+  <p class="muted" data-i18n="empty_dept_filters">No records match the selected district or date range.</p>
+</div>
+
+<div id="dept-content" class="hidden">
+  <section class="stats-grid" aria-label="Aggregate Statistics">
+    <article class="card stat-card">
+      <p class="muted" data-i18n="stat_farmers_label">Registered &amp; Demo Farmers</p>
+      <p id="stat-total-farmers" class="stat-value">0</p>
+      <p id="stat-farmers-breakdown" class="form-hint"></p>
+    </article>
+    <article class="card stat-card">
+      <p class="muted" data-i18n="stat_schemes_label">Schemes in System</p>
+      <p id="stat-total-schemes" class="stat-value">0</p>
+      <p id="stat-schemes-breakdown" class="form-hint"></p>
+    </article>
+    <article class="card stat-card">
+      <p class="muted" data-i18n="stat_assessments_label">Eligibility Assessments</p>
+      <p id="stat-total-assessments" class="stat-value">0</p>
+      <p id="stat-assessments-breakdown" class="form-hint"></p>
+    </article>
+    <article class="card stat-card">
+      <p class="muted" data-i18n="stat_apps_label">Application Tracking (Self-Reported)</p>
+      <p id="stat-total-applications" class="stat-value">0</p>
+      <p id="stat-applications-breakdown" class="form-hint"></p>
+    </article>
+  </section>
+
+  <section class="grid-2">
+    <article class="card">
+      <h2 data-i18n="chart_apps_by_scheme">Applications by Scheme</h2>
+      <p class="form-hint" data-i18n="chart_apps_by_scheme_hint">Self-reported tracking records</p>
+      <div id="chart-apps-by-scheme"></div>
+    </article>
+    <article class="card">
+      <h2 data-i18n="chart_apps_by_status">Applications by Status (Self-Reported)</h2>
+      <p class="form-hint" data-i18n="chart_apps_by_status_hint">Not officially verified</p>
+      <div id="chart-apps-by-status"></div>
+    </article>
+    <article class="card">
+      <h2 data-i18n="chart_eligibility">Eligibility Outcome Distribution</h2>
+      <p class="form-hint" data-i18n="chart_eligibility_hint">System-recorded deterministic evaluations</p>
+      <div id="chart-eligibility"></div>
+    </article>
+    <article class="card">
+      <h2 data-i18n="chart_districts">Farmer Distribution by District</h2>
+      <p class="form-hint" data-i18n="chart_districts_hint">Includes synthetic demonstration records</p>
+      <div id="chart-districts"></div>
+    </article>
+    <article class="card">
+      <h2 data-i18n="chart_documents">Document Readiness Distribution</h2>
+      <p class="form-hint" data-i18n="chart_documents_hint">Farmer self-reported document statuses</p>
+      <div id="chart-documents"></div>
+    </article>
+    <article class="card">
+      <h2 data-i18n="chart_categories">Scheme Category Distribution</h2>
+      <p class="form-hint" data-i18n="chart_categories_hint">Official and demonstration schemes</p>
+      <div id="chart-categories"></div>
+    </article>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="heading_scheme_monitoring">Scheme Monitoring</h2>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th data-i18n="th_scheme_name">Scheme Name</th>
+            <th data-i18n="th_category">Category</th>
+            <th data-i18n="th_data_source">Data Source</th>
+            <th data-i18n="th_op_status">Operational Status</th>
+            <th data-i18n="th_verification">Verification</th>
+            <th data-i18n="th_last_verified">Last Verified</th>
+            <th data-i18n="th_assessments">Assessments</th>
+            <th data-i18n="th_applications">Applications</th>
+          </tr>
+        </thead>
+        <tbody id="dept-scheme-table"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/static/js/department_dashboard.js"></script>
+{% endblock %}

@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — KrishiSetu{% endblock %}
+
+{% block content %}
+<h1 data-i18n="dashboard_title">Farmer Dashboard</h1>
+
+<div id="dashboard-loading" class="alert" data-i18n="loading_dashboard">Loading your dashboard...</div>
+<div id="dashboard-error" class="alert alert-danger hidden" role="alert"></div>
+<div id="dashboard-empty" class="card hidden">
+  <h2 data-i18n="welcome_krishisetu">Welcome to KrishiSetu</h2>
+  <p class="muted" data-i18n="empty_dashboard_desc">Create your farmer profile to receive tailored scheme recommendations.</p>
+  <div class="actions-row">
+    <a class="btn btn-primary" href="/onboarding" data-i18n="btn_create_farmer_profile">Create Farmer Profile</a>
+    <a class="btn btn-secondary" href="/schemes" data-i18n="browse_schemes">Browse Schemes</a>
+  </div>
+</div>
+
+<div id="dashboard-content" class="hidden">
+  <section class="card hero-card">
+    <p class="muted" data-i18n="welcome_back">Welcome back</p>
+    <h2 id="dash-farmer-name"></h2>
+    <p id="dash-farmer-location" class="muted"></p>
+    <div class="actions-row">
+      <button type="button" id="btn-refresh-matches" class="btn btn-primary" data-i18n="btn_refresh_matches">Refresh Matches</button>
+      <a class="btn btn-secondary" href="/schemes" data-i18n="btn_explore_schemes">Explore All Schemes</a>
+      <a class="btn btn-secondary" href="/applications" data-i18n="applications_title">My Applications</a>
+      <a class="btn btn-secondary" href="/onboarding?edit=1" data-i18n="btn_update_profile">Update Profile</a>
+    </div>
+  </section>
+
+  <section class="card" style="margin-top:0.5rem;">
+    <h2 data-i18n="heading_newly_matched">Newly Matched Schemes &amp; Alerts</h2>
+    <div id="dash-newly-matched"></div>
+  </section>
+
+  <section class="grid-2">
+    <article class="card">
+      <h2 data-i18n="heading_profile_completeness">Profile Completeness</h2>
+      <p id="dash-pct-text" style="font-size:1.5rem;font-weight:700;margin:0.25rem 0;"></p>
+      <div class="progress-track">
+        <div id="dash-pct-bar" class="progress-fill" style="width:0%;"></div>
+      </div>
+      <p class="form-hint" data-i18n="self_reported_notice">
+        All details shown here are self-reported and are not government-verified.
+      </p>
+    </article>
+
+    <article class="card">
+      <h2 data-i18n="heading_pending_scheme_info">Pending Scheme Information</h2>
+      <ul id="dash-pending-fields" class="criteria-list"></ul>
+    </article>
+  </section>
+
+  <section class="card" style="margin-top:0.5rem;">
+    <h2 data-i18n="heading_missing_docs_actions">Missing Documents &amp; Next Actions</h2>
+    <div id="dash-missing-docs"></div>
+  </section>
+
+  <section class="card" style="margin-top:0.5rem;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+      <h2 data-i18n="heading_whatsapp_notifications">WhatsApp Notification Status</h2>
+      <button type="button" id="btn-toggle-wa-prefs" class="btn btn-secondary" data-i18n="btn_manage_wa_prefs">Manage Notification Preferences</button>
+    </div>
+    <p id="dash-wa-pref-banner" class="muted"></p>
+    <div id="dash-wa-prefs-panel" class="hidden" style="margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--border, #dce2da);">
+      <div class="grid-2">
+        <div class="form-group">
+          <label for="wa-number-input" data-i18n="label_wa_number">WhatsApp Number (E.164, e.g. +919876543210)</label>
+          <input id="wa-number-input" type="text" placeholder="+919876543210" />
+        </div>
+        <div class="form-group">
+          <label for="wa-lang-select" data-i18n="label_wa_language">Preferred Notification Language</label>
+          <select id="wa-lang-select">
+            <option value="en">English</option>
+            <option value="kn">ಕನ್ನಡ (Kannada)</option>
+          </select>
+        </div>
+      </div>
+      <div class="actions-row">
+        <button type="button" id="btn-wa-opt-in" class="btn btn-primary" data-i18n="btn_wa_opt_in">Enable &amp; Opt In</button>
+        <button type="button" id="btn-wa-opt-out" class="btn btn-secondary" data-i18n="btn_wa_opt_out">Opt Out</button>
+      </div>
+      <p id="dash-wa-pref-feedback" class="form-hint"></p>
+    </div>
+    <div id="dash-wa-deliveries" style="margin-top:0.75rem;"></div>
+  </section>
+
+  <section style="margin-top:0.5rem;">
+    <h2 data-i18n="heading_relevant_schemes">Relevant Scheme Recommendations</h2>
+    <p class="muted" data-i18n="eligibility_disclaimer">
+      Eligibility results are preliminary guidance based on your profile and do not represent official government approval.
+    </p>
+    <div id="dash-recommendations">
+      <h3 data-i18n="heading_likely_eligible">Likely Eligible Schemes</h3>
+      <div id="dash-likely-eligible"></div>
+
+      <h3 style="margin-top:1rem;" data-i18n="heading_needs_more_info">Schemes Requiring More Information / Verification</h3>
+      <div id="dash-needs-info"></div>
+
+      <h3 style="margin-top:1rem;" data-i18n="heading_not_eligible">Not Eligible Schemes</h3>
+      <div id="dash-not-eligible"></div>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/static/js/dashboard.js"></script>
+{% endblock %}

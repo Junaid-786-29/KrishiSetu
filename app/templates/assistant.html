@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Farmer Assistant — KrishiSetu{% endblock %}
+
+{% block content %}
+<h1 data-i18n="assistant_title">KrishiSetu Farmer Assistant</h1>
+<p class="muted" data-i18n="assistant_subtitle">
+  Ask about verified schemes, preliminary eligibility, required documents, application steps, or your tracked applications in English, Kannada, or Hindi.
+</p>
+
+<div id="assistant-loading" class="alert" data-i18n="loading_assistant">Loading assistant...</div>
+<div id="assistant-error" class="alert alert-danger hidden" role="alert"></div>
+
+<div id="assistant-content" class="card hidden">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.75rem;">
+    <div style="display:flex;align-items:center;gap:0.5rem;">
+      <label for="chat-lang-select" data-i18n="label_chat_language">Conversation Language</label>
+      <select id="chat-lang-select" class="form-control" style="width:auto;">
+        <option value="en">English (en-IN)</option>
+        <option value="kn">ಕನ್ನಡ (kn-IN)</option>
+        <option value="hi">हिंदी (hi-IN)</option>
+      </select>
+    </div>
+    <div class="actions-row" style="margin:0;">
+      <button type="button" class="btn btn-secondary chat-quick-btn" data-msg="Show schemes" data-i18n="quick_schemes">Schemes</button>
+      <button type="button" class="btn btn-secondary chat-quick-btn" data-msg="Check my eligibility" data-i18n="quick_eligibility">Eligibility</button>
+      <button type="button" class="btn btn-secondary chat-quick-btn" data-msg="Which documents do I need?" data-i18n="quick_documents">Documents</button>
+      <button type="button" class="btn btn-secondary chat-quick-btn" data-msg="Track my application" data-i18n="quick_track">Track</button>
+      <button id="clear-chat-btn" type="button" class="btn btn-secondary btn-clear-chat" data-i18n="clear_chat_btn">Clear Chat / New Chat</button>
+    </div>
+  </div>
+
+  <section class="voice-panel" aria-label="Voice Assistant Controls">
+    <div class="voice-controls-row">
+      <button id="voice-mic-btn" type="button" class="voice-mic-btn" aria-pressed="false">
+        <span aria-hidden="true">🎤</span>
+        <span id="voice-mic-label" data-i18n="voice_mic_start">Speak</span>
+      </button>
+      <button id="voice-stop-btn" type="button" class="btn btn-secondary hidden" data-i18n="voice_stop_listening">Stop Listening</button>
+      <button id="voice-cancel-btn" type="button" class="btn btn-secondary hidden" data-i18n="voice_cancel">Cancel</button>
+      <button id="voice-pause-btn" type="button" class="btn btn-secondary hidden" data-i18n="voice_pause">Pause</button>
+      <button id="voice-resume-btn" type="button" class="btn btn-secondary hidden" data-i18n="voice_resume">Resume</button>
+      <button id="voice-stop-speak-btn" type="button" class="btn btn-secondary hidden" data-i18n="voice_stop_speaking">Stop Speaking</button>
+      <label class="voice-toggle-label">
+        <input id="voice-speak-typed" type="checkbox" />
+        <span id="voice-speak-typed-label" data-i18n="voice_speak_typed">Speak replies for typed messages</span>
+      </label>
+    </div>
+    <p id="voice-status" class="voice-status-bar" role="status" aria-live="polite" data-i18n="voice_tap_to_speak">
+      Tap the microphone and speak in your selected language.
+    </p>
+    <div id="voice-transcript-box" class="voice-transcript-box hidden" aria-live="polite">
+      <strong id="voice-transcript-label" data-i18n="voice_transcript_label">Recognized speech:</strong>
+      <span id="voice-transcript-text"></span>
+    </div>
+    <p id="voice-tts-notice" class="alert alert-warning hidden" role="status" style="margin-top:0.5rem;"></p>
+    <p id="voice-privacy-note" class="form-hint" data-i18n="voice_privacy_note" style="margin-top:0.45rem;margin-bottom:0;">
+      Browser speech recognition may process audio via your browser's speech service. KrishiSetu does not store audio recordings.
+    </p>
+  </section>
+
+  <div id="chat-history" style="max-height:420px;overflow-y:auto;padding:0.75rem;border:1px solid var(--border, #dce2da);border-radius:8px;background:#fafbf9;display:flex;flex-direction:column;gap:0.65rem;"></div>
+
+  <form id="chat-form" style="display:flex;gap:0.5rem;margin-top:0.75rem;">
+    <input id="chat-input" type="text" class="form-control" data-i18n-placeholder="placeholder_chat_input" placeholder="Type your message (English, ಕನ್ನಡ, हिंदी)..." required />
+    <button id="chat-send-btn" type="submit" class="btn btn-primary" data-i18n="btn_send">Send</button>
+  </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/static/js/assistant.js"></script>
+{% endblock %}

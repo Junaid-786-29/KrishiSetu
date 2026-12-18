@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Admin Agent Console — KrishiSetu{% endblock %}
+
+{% block content %}
+<div class="dept-header">
+  <h1 data-i18n="admin_agent_title">Unified AI Scheme Discovery &amp; Notification Console</h1>
+  <div class="actions-row" style="margin-top:0.25rem;margin-bottom:0.75rem;">
+    <a class="btn btn-secondary" href="#sec-overview" data-i18n="tab_overview">Overview</a>
+    <a class="btn btn-secondary" href="#sec-discovery" data-i18n="tab_discovery">Discovery</a>
+    <a class="btn btn-secondary" href="#sec-extraction" data-i18n="tab_extraction_docs">Extractions &amp; Docs</a>
+    <a class="btn btn-secondary" href="#sec-approvals" data-i18n="tab_approvals">Approvals</a>
+    <a class="btn btn-secondary" href="#sec-matching" data-i18n="tab_matching">Matching</a>
+    <a class="btn btn-secondary" href="#sec-whatsapp" data-i18n="tab_whatsapp">WhatsApp</a>
+    <a class="btn btn-secondary" href="#sec-audit" data-i18n="tab_audit">Audit</a>
+    <button type="button" id="btn-admin-refresh-all" class="btn btn-primary" data-i18n="btn_refresh_all">Refresh All</button>
+  </div>
+</div>
+
+<div id="agent-loading" class="alert" data-i18n="loading_agent_dashboard">Loading admin agent console...</div>
+<div id="agent-error" class="alert alert-danger hidden" role="alert"></div>
+<div id="agent-success" class="alert alert-success hidden" role="status"></div>
+
+<div id="agent-content" class="hidden">
+  <section id="sec-overview">
+    <h2 data-i18n="tab_overview">Overview</h2>
+    <div id="agent-overview-cards" class="stats-grid"></div>
+  </section>
+
+  <section id="sec-discovery" class="card" style="margin-top:1rem;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+      <h2 data-i18n="heading_discovery_mgmt">Discovery Management</h2>
+      <button type="button" id="btn-trigger-discovery" class="btn btn-primary" data-i18n="btn_run_discovery">Run Discovery Now</button>
+    </div>
+    <h3 data-i18n="heading_sources">Official Sources</h3>
+    <div id="agent-sources-table"></div>
+    <h3 style="margin-top:1rem;" data-i18n="heading_discovery_runs">Discovery Run History</h3>
+    <div id="agent-discovery-runs"></div>
+    <h3 style="margin-top:1rem;" data-i18n="heading_candidates">Discovered Candidates</h3>
+    <div id="agent-candidates-table"></div>
+    <div id="agent-candidate-detail" class="card hidden" style="margin-top:0.75rem;"></div>
+  </section>
+
+  <section id="sec-extraction" class="card" style="margin-top:1rem;">
+    <h2 data-i18n="heading_extraction_docs">AI Extraction &amp; Official Document Review</h2>
+    <div id="agent-extractions-table"></div>
+    <div id="agent-extraction-detail" class="card hidden" style="margin-top:0.75rem;"></div>
+    <h3 style="margin-top:1rem;" data-i18n="heading_official_docs">Official PDF/DOCX Documents</h3>
+    <div id="agent-documents-table"></div>
+  </section>
+
+  <section id="sec-approvals" class="card" style="margin-top:1rem;">
+    <h2 data-i18n="heading_approvals">Scheme &amp; Eligibility Rule Approval</h2>
+    <h3 data-i18n="heading_proposed_schemes">Proposed Scheme Versions</h3>
+    <div id="agent-scheme-versions"></div>
+    <h3 style="margin-top:1rem;" data-i18n="heading_proposed_rules">Proposed Eligibility Rules</h3>
+    <div id="agent-proposed-rules"></div>
+  </section>
+
+  <section id="sec-matching" class="card" style="margin-top:1rem;">
+    <h2 data-i18n="heading_matching_monitoring">Farmer Matching Monitoring</h2>
+    <div id="agent-matching-outcomes" class="stats-grid"></div>
+    <h3 style="margin-top:0.75rem;" data-i18n="heading_scheme_matching">Scheme-Level Matching Summary</h3>
+    <div id="agent-scheme-matching"></div>
+    <h3 style="margin-top:0.75rem;" data-i18n="heading_recent_match_events">Recent Matching Events</h3>
+    <div id="agent-recent-match-events"></div>
+  </section>
+
+  <section id="sec-whatsapp" class="card" style="margin-top:1rem;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+      <h2 data-i18n="heading_whatsapp_monitoring">WhatsApp Notification Monitoring</h2>
+      <button type="button" id="btn-trigger-dispatch" class="btn btn-primary" data-i18n="btn_run_dispatch">Run Notification Dispatch</button>
+    </div>
+    <div id="agent-scheduler-warning" class="alert alert-warning hidden"></div>
+    <div id="agent-wa-config-status" style="margin-bottom:0.75rem;"></div>
+    <h3 data-i18n="heading_wa_templates">Configured Templates</h3>
+    <div id="agent-wa-templates"></div>
+    <h3 style="margin-top:0.75rem;" data-i18n="heading_dispatch_runs">Dispatch History</h3>
+    <div id="agent-dispatch-runs"></div>
+    <div class="grid-2" style="margin-top:0.75rem;">
+      <div>
+        <h3 data-i18n="heading_pending_notifs">Pending Notifications</h3>
+        <div id="agent-pending-notifs"></div>
+      </div>
+      <div>
+        <h3 data-i18n="heading_failed_notifs">Failed Notifications</h3>
+        <div id="agent-failed-notifs"></div>
+      </div>
+    </div>
+    <h3 style="margin-top:0.75rem;" data-i18n="heading_wa_deliveries">Delivery Statuses</h3>
+    <div id="agent-wa-deliveries"></div>
+    <h3 style="margin-top:0.75rem;" data-i18n="heading_email_deliveries">Email Delivery Statuses</h3>
+    <div id="agent-email-deliveries"></div>
+  </section>
+
+  <section id="sec-audit" class="card" style="margin-top:1rem;">
+    <h2 data-i18n="heading_audit_feed">Operational Audit Trail</h2>
+    <div id="agent-audit-table"></div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/static/js/admin_agent_dashboard.js"></script>
+{% endblock %}

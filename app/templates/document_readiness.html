@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Document Readiness — KrishiSetu{% endblock %}
+
+{% block content %}
+<div id="readiness-root" data-scheme-id="{{ scheme_id }}">
+  <div class="actions-row" style="margin-top:0;margin-bottom:1rem;">
+    <a class="btn btn-secondary" href="/schemes/{{ scheme_id }}" data-i18n="btn_back_scheme">← Back to Scheme</a>
+    <a class="btn btn-secondary" href="/schemes/{{ scheme_id }}/action-plan" data-i18n="btn_view_plan_short">View Action Plan</a>
+  </div>
+
+  <h1 data-i18n="readiness_title">Document Readiness</h1>
+  <div id="readiness-loading" class="alert" data-i18n="loading_readiness">Loading document readiness...</div>
+  <div id="readiness-error" class="alert alert-danger hidden" role="alert"></div>
+  <div id="readiness-empty" class="card hidden">
+    <p class="muted" data-i18n="empty_readiness_profile">Create your farmer profile first to track document readiness.</p>
+    <a class="btn btn-primary" href="/onboarding" data-i18n="btn_create_farmer_profile">Create Farmer Profile</a>
+  </div>
+
+  <div id="readiness-content" class="hidden">
+    <section class="card hero-card">
+      <h2 id="readiness-scheme-name"></h2>
+      <div class="alert alert-warning" data-i18n="self_reported_notice">
+        All details shown here are self-reported and are not government-verified.
+      </div>
+      <div id="readiness-unverified-warning" class="alert alert-warning hidden"></div>
+      <p id="readiness-pct-text" style="font-size:1.35rem;font-weight:700;margin:0.25rem 0;"></p>
+      <div class="progress-track">
+        <div id="readiness-pct-bar" class="progress-fill" style="width:0%;"></div>
+      </div>
+      <p id="readiness-explanation" class="muted" style="margin-top:0.65rem;"></p>
+    </section>
+
+    <section class="grid-2">
+      <article class="card">
+        <h2 data-i18n="heading_available_docs">Available Documents</h2>
+        <ul id="readiness-available" class="criteria-list"></ul>
+      </article>
+      <article class="card">
+        <h2 data-i18n="heading_missing_docs">Missing Documents</h2>
+        <ul id="readiness-missing" class="criteria-list"></ul>
+      </article>
+    </section>
+
+    <section class="card">
+      <h2 data-i18n="heading_unknown_docs">Unknown Document Statuses</h2>
+      <ul id="readiness-unknown" class="criteria-list"></ul>
+    </section>
+
+    <section class="card">
+      <h2 data-i18n="heading_update_doc_status">Update Required Document Status</h2>
+      <p class="form-hint" data-i18n="hint_no_aadhaar_numbers">Do not enter Aadhaar numbers or sensitive document contents.</p>
+      <div id="readiness-save-status" class="alert hidden" role="alert"></div>
+      <form id="readiness-form">
+        <div id="readiness-inputs"></div>
+        <div class="actions-row">
+          <button id="readiness-save-btn" type="submit" class="btn btn-primary" data-i18n="btn_save_doc_statuses">Save Document Statuses</button>
+          <a class="btn btn-secondary" href="/schemes/{{ scheme_id }}/action-plan" data-i18n="btn_continue_action_plan">Continue to Action Plan</a>
+        </div>
+      </form>
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/static/js/document_readiness.js"></script>
+{% endblock %}
