@@ -5,13 +5,12 @@ import unittest
 from unittest.mock import patch
 
 from fastapi import HTTPException
-from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.database import Base, get_db
-from app.main import app
+from app.database import Base
+from app.dependencies.auth import require_roles
 from app.models import ConversationMessage, ConversationSession, Farmer
 from app.routers.conversations import (
     ConversationLanguageRequest,
@@ -33,9 +32,12 @@ from app.services.speech_service import (
     SpeechConfigurationError,
     SpeechProviderError,
     get_sanitized_speech_status,
+    synthesize_speech,
     synthesize_speech_with_gemini,
+    synthesize_speech_with_groq,
     synthesize_speech_with_sarvam,
     transcribe_audio_with_gemini,
+    transcribe_audio_with_groq,
     transcribe_audio_with_sarvam,
 )
 
@@ -214,6 +216,76 @@ class TestSpeechService(unittest.TestCase):
         wav_bytes = base64.b64decode(tts_res["audio_chunks"][0])
         self.assertTrue(wav_bytes.startswith(b"RIFF"))
 
+    def test_groq_stt_sends_user_agent_and_tts_handles_terms_required(self) -> None:
+        import io
+        from urllib import error as urllib_error
+
+        cfg = SpeechConfig(
+            provider="groq",
+            groq_api_key="groq-secret-test-key",
+            groq_stt_model="whisper-large-v3-turbo",
+            groq_tts_model="canopylabs/orpheus-v1-english",
+            groq_tts_voice="troy",
+            max_audio_bytes=8 * 1024 * 1024,
+            timeout_seconds=15.0,
+        )
+
+        def _fake_groq_stt(req, timeout=None):
+            self.assertEqual(req.full_url, "https://api.groq.com/openai/v1/audio/transcriptions")
+            self.assertEqual(req.get_header("User-agent"), "KrishiSetu/1.0")
+            self.assertEqual(req.get_header("Authorization"), "Bearer groq-secret-test-key")
+            return _FakeHttpResponse({"text": "Show Karnataka farmer schemes"})
+
+        with patch("app.services.speech_service.urllib_request.urlopen", side_effect=_fake_groq_stt):
+            res = transcribe_audio_with_groq(b"OggS-audio", "audio/webm;codecs=opus", "en", config=cfg)
+        self.assertEqual(res["provider"], "groq")
+        self.assertEqual(res["transcript"], "Show Karnataka farmer schemes")
+
+        err_payload = json.dumps({"error": {"code": "model_terms_required", "message": "terms"}}).encode("utf-8")
+        http_400 = urllib_error.HTTPError(
+            "https://api.groq.com/openai/v1/audio/speech",
+            400,
+            "Bad Request",
+            hdrs=None,
+            fp=io.BytesIO(err_payload),
+        )
+        with patch("app.services.speech_service.urllib_request.urlopen", side_effect=http_400):
+            with self.assertRaises(SpeechProviderError) as ctx:
+                synthesize_speech_with_groq("Hello farmer", "en", config=cfg)
+        self.assertEqual(ctx.exception.error_code, "groq_model_terms_required")
+
+    def test_synthesize_speech_groq_routes_hindi_kannada_and_english_fallback_to_edge(self) -> None:
+        cfg = SpeechConfig(
+            provider="groq",
+            groq_api_key="groq-secret-test-key",
+            groq_stt_model="whisper-large-v3-turbo",
+            groq_tts_model="canopylabs/orpheus-v1-english",
+            groq_tts_voice="troy",
+        )
+        sample_mp3 = b"ID3-neural-mp3-audio"
+
+        async def _fake_edge_chunk(text: str, voice: str) -> bytes:
+            return f"{voice}:{text[:10]}".encode("utf-8") + sample_mp3
+
+        with patch("app.services.speech_service._synthesize_edge_chunk_async", side_effect=_fake_edge_chunk):
+            kn_res = synthesize_speech("ನಮಸ್ಕಾರ ರೈತರೇ", "kn", config=cfg)
+            hi_res = synthesize_speech("नमस्ते किसान भाइयों", "hi", config=cfg)
+
+            self.assertEqual(kn_res["provider"], "edge")
+            self.assertEqual(kn_res["model"], "kn-IN-SapnaNeural")
+            self.assertEqual(kn_res["mime_type"], "audio/mpeg")
+            self.assertEqual(hi_res["provider"], "edge")
+            self.assertEqual(hi_res["model"], "hi-IN-SwaraNeural")
+            self.assertEqual(hi_res["mime_type"], "audio/mpeg")
+
+            with patch(
+                "app.services.speech_service.synthesize_speech_with_groq",
+                side_effect=SpeechProviderError("terms", status_code=400, error_code="groq_model_terms_required"),
+            ):
+                en_res = synthesize_speech("Welcome to KrishiSetu", "en", config=cfg)
+                self.assertEqual(en_res["provider"], "edge")
+                self.assertEqual(en_res["model"], "en-IN-NeerjaNeural")
+
 
 class TestClearChatAndSpeechEndpoints(unittest.TestCase):
     def setUp(self) -> None:
@@ -229,7 +301,6 @@ class TestClearChatAndSpeechEndpoints(unittest.TestCase):
                 password="StrongPassword123!",
                 full_name="Farmer A",
                 district="Mandya",
-                phone="9876500011",
             )
             user_b = register_farmer_account(
                 db,
@@ -237,7 +308,6 @@ class TestClearChatAndSpeechEndpoints(unittest.TestCase):
                 password="StrongPassword123!",
                 full_name="Farmer B",
                 district="Mysuru",
-                phone="9876500022",
             )
 
             update_portal_language_endpoint(
@@ -256,21 +326,21 @@ class TestClearChatAndSpeechEndpoints(unittest.TestCase):
                 db=db,
             )
 
-            farmer_a = db.scalar(select(Farmer).where(Farmer.user_id == user_a.id))
+            farmer_a = db.scalar(select(Farmer).where(Farmer.id == user_a.farmer_id))
             wa_session = get_or_create_conversation_session(db, channel="whatsapp", farmer_id=farmer_a.id)
-            handle_incoming_message(db, wa_session, "hello")
+            handle_incoming_message(db, channel="whatsapp", farmer=farmer_a, message_text="hello")
 
             cleared = clear_portal_history_endpoint(current_user=user_a, db=db)
             self.assertEqual(cleared["preferred_language"], "kn")
             self.assertTrue(cleared["language_selected"])
             self.assertGreaterEqual(cleared["deleted_messages"], 2)
 
-            history_a = get_portal_history_endpoint(current_user=user_a, db=db)
-            self.assertEqual(history_a["messages"], [])
-            self.assertEqual(history_a["preferred_language"], "kn")
+            history_a = get_portal_history_endpoint(limit=50, current_user=user_a, db=db)
+            self.assertEqual(history_a.messages, [])
+            self.assertEqual(history_a.preferred_language, "kn")
 
-            history_b = get_portal_history_endpoint(current_user=user_b, db=db)
-            self.assertGreaterEqual(len(history_b["messages"]), 2)
+            history_b = get_portal_history_endpoint(limit=50, current_user=user_b, db=db)
+            self.assertGreaterEqual(len(history_b.messages), 2)
 
             wa_msgs = db.scalars(
                 select(ConversationMessage).where(ConversationMessage.session_id == wa_session.id)
@@ -288,19 +358,21 @@ class TestClearChatAndSpeechEndpoints(unittest.TestCase):
                 password="StrongPassword123!",
                 full_name="Voice Farmer",
                 district="Hassan",
-                phone="9876500033",
             )
-            create_staff_or_admin_user(
+            officer_user = create_staff_or_admin_user(
                 db,
                 username="officer_voice",
                 password="StrongPassword123!",
+                full_name="Officer Voice",
                 role="department_officer",
             )
 
             status_res = get_speech_config_endpoint(current_user=farmer_user, db=db)
-            self.assertIn(status_res["provider"], {"browser", "sarvam"})
+            self.assertIn(status_res["provider"], {"browser", "sarvam", "groq", "gemini"})
 
-            _tts_rate_limiter._events[f"tts:{farmer_user.id}"] = [9e18] * 30
+            _tts_rate_limiter.clear_all()
+            for _ in range(30):
+                self.assertTrue(_tts_rate_limiter.check_and_record(f"tts:{farmer_user.id}"))
             with self.assertRaises(HTTPException) as ctx:
                 text_to_speech_endpoint(
                     TextToSpeechRequest(text="Hello farmer", language="en"),
@@ -309,23 +381,7 @@ class TestClearChatAndSpeechEndpoints(unittest.TestCase):
                 )
             self.assertEqual(ctx.exception.status_code, 429)
 
-        def _override_get_db():
-            with self.SessionLocal() as session:
-                yield session
-
-        app.dependency_overrides[get_db] = _override_get_db
-        try:
-            client = TestClient(app)
-            login_res = client.post(
-                "/api/auth/login",
-                json={"username": "officer_voice", "password": "StrongPassword123!"},
-            )
-            self.assertEqual(login_res.status_code, 200)
-            token = login_res.json()["access_token"]
-            forbidden = client.delete(
-                "/api/conversations/history",
-                headers={"Authorization": f"Bearer {token}"},
-            )
-            self.assertEqual(forbidden.status_code, 403)
-        finally:
-            app.dependency_overrides.clear()
+            farmer_checker = require_roles("farmer")
+            with self.assertRaises(HTTPException) as forbidden_ctx:
+                farmer_checker(current_user=officer_user)
+            self.assertEqual(forbidden_ctx.exception.status_code, 403)

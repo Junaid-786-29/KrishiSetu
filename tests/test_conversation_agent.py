@@ -148,7 +148,11 @@ class TestConversationAgent(unittest.TestCase):
             self.assertEqual(page.status_code, 200)
             self.assertIn("chat-history", page.body.decode("utf-8"))
 
-            with patch.dict(os.environ, {"KRISHISETU_AI_API_KEY": ""}, clear=False):
+            with patch.dict(
+                os.environ,
+                {"KRISHISETU_AI_API_KEY": "", "KRISHISETU_GROQ_API_KEY": ""},
+                clear=False,
+            ):
                 # 1. First interaction prompts for language
                 r1 = send_portal_message_endpoint(
                     ConversationMessageRequest(message_text="Hi"), current_user=user, db=db
@@ -406,6 +410,64 @@ class TestConversationAgent(unittest.TestCase):
                 self.assertEqual(ok_res["updated_deliveries"], 1)
                 db.refresh(delivery)
                 self.assertEqual(delivery.delivery_status, "delivered")
+
+    def test_hindi_and_kannada_scheme_queries_use_groq_with_user_agent(self) -> None:
+        from app.services.groq_provider import GroqConfig, call_groq_chat
+
+        class _FakeGroqHTTP:
+            def __init__(self, text: str) -> None:
+                self._raw = json.dumps({"choices": [{"message": {"content": text}}]}).encode("utf-8")
+
+            def read(self) -> bytes:
+                return self._raw
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb) -> None:
+                return None
+
+        captured_headers: list[dict] = []
+
+        def _fake_urlopen(req, timeout=None):
+            captured_headers.append(dict(req.header_items()))
+            body = json.loads(req.data.decode("utf-8"))
+            sys_prompt = body["messages"][0]["content"]
+            if "ಕನ್ನಡ" in sys_prompt:
+                return _FakeGroqHTTP("ಕರ್ನಾಟಕದ ರೈತರಿಗೆ ಕೆಸಿಸಿ ಯೋಜನೆ ಲಭ್ಯವಿದೆ.")
+            return _FakeGroqHTTP("किसानों के लिए केसीसी योजना उपलब्ध है।")
+
+        cfg = GroqConfig(api_key="groq-test-key", model="openai/gpt-oss-20b")
+        with patch("app.services.groq_provider.urlopen", side_effect=_fake_urlopen):
+            direct = call_groq_chat(cfg, "Reply cleanly.", [{"role": "user", "parts": [{"text": "Hi"}]}])
+        self.assertEqual(direct, "किसानों के लिए केसीसी योजना उपलब्ध है।")
+        self.assertEqual(captured_headers[0].get("User-agent"), "KrishiSetu/1.0")
+
+        with self.session_factory() as db:
+            user, _, _ = self._seed_farmer_and_scheme(db, username="conv_ai_lang")
+            with patch.dict(os.environ, {"KRISHISETU_GROQ_API_KEY": "groq-test-key"}, clear=False):
+                with patch("app.services.groq_provider.urlopen", side_effect=_fake_urlopen):
+                    update_portal_language_endpoint(
+                        ConversationLanguageRequest(language="kn"), current_user=user, db=db
+                    )
+                    kn_res = send_portal_message_endpoint(
+                        ConversationMessageRequest(message_text="ರೈತರಿಗೆ ಯಾವ ಯೋಜನೆಗಳಿವೆ?"),
+                        current_user=user,
+                        db=db,
+                    )
+                    self.assertIn("ಕೆಸಿಸಿ", kn_res["reply_text"])
+                    self.assertEqual(kn_res["metadata"]["response_model"], "openai/gpt-oss-20b")
+
+                    update_portal_language_endpoint(
+                        ConversationLanguageRequest(language="hi"), current_user=user, db=db
+                    )
+                    hi_res = send_portal_message_endpoint(
+                        ConversationMessageRequest(message_text="किसान योजना बताएं"),
+                        current_user=user,
+                        db=db,
+                    )
+                    self.assertIn("केसीसी", hi_res["reply_text"])
+                    self.assertEqual(hi_res["metadata"]["response_model"], "openai/gpt-oss-20b")
 
 
 if __name__ == "__main__":

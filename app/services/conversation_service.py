@@ -1,9 +1,5 @@
 from datetime import datetime, timezone
-import json
-import os
 from typing import Any
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -17,19 +13,6 @@ from app.services.farmer_matching import run_farmer_matching
 from app.services.scheme_discovery import list_schemes
 
 SUPPORTED_CONVERSATION_LANGUAGES = frozenset({"en", "kn", "hi"})
-
-ALLOWED_INTENTS = frozenset(
-    {
-        "greeting",
-        "scheme_discovery",
-        "eligibility_check",
-        "document_readiness",
-        "application_assistance",
-        "application_tracking",
-        "help",
-        "change_language",
-    }
-)
 
 LANGUAGE_SELECT_PROMPT = (
     "Welcome to KrishiSetu! Please choose your language:\n"
@@ -218,50 +201,6 @@ def set_session_language(
     return session
 
 
-def _classify_intent_with_ai(message_text: str) -> str | None:
-    api_key = os.getenv("KRISHISETU_AI_API_KEY", "").strip()
-    if not api_key:
-        return None
-    base_url = os.getenv("KRISHISETU_AI_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/")
-    model_name = os.getenv("KRISHISETU_AI_MODEL", "gpt-4o-mini").strip()
-    timeout_s = float(os.getenv("KRISHISETU_AI_TIMEOUT_SECONDS", "10"))
-
-    body = json.dumps(
-        {
-            "model": model_name,
-            "temperature": 0.0,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {
-                    "role": "system",
-                    "content": (
-                        "Classify the farmer's message into exactly one intent from: "
-                        "greeting, scheme_discovery, eligibility_check, document_readiness, "
-                        "application_assistance, application_tracking, help, change_language, unknown. "
-                        'Return JSON: {"intent": "<intent>"}.'
-                    ),
-                },
-                {"role": "user", "content": message_text[:500]},
-            ],
-        }
-    ).encode("utf-8")
-    req = Request(
-        f"{base_url}/chat/completions",
-        data=body,
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-        method="POST",
-    )
-    try:
-        with urlopen(req, timeout=timeout_s) as resp:
-            envelope = json.loads(resp.read().decode("utf-8", errors="replace"))
-        content = envelope["choices"][0]["message"]["content"]
-        parsed = json.loads(content) if isinstance(content, str) else content
-        intent = str(parsed.get("intent") or "").strip().lower()
-        return intent if intent in ALLOWED_INTENTS else None
-    except (HTTPError, URLError, OSError, KeyError, IndexError, TypeError, json.JSONDecodeError):
-        return None
-
-
 def detect_intent(message_text: str, language_selected: bool = True) -> str:
     cleaned = message_text.strip().lower()
     if any(phrase in cleaned for phrase in CHANGE_LANGUAGE_PHRASES):
@@ -311,14 +250,23 @@ def detect_intent(message_text: str, language_selected: bool = True) -> str:
 
     if any(
         kw in cleaned
-        for kw in ("scheme", "schemes", "yojana", "ಯೋಜನೆ", "योजना")
+        for kw in ("scheme", "schemes", "schem", "yojana", "ಯೋಜನೆ", "योजना")
     ):
         return "scheme_discovery"
 
-    ai_intent = _classify_intent_with_ai(message_text)
-    if ai_intent:
-        return ai_intent
     return "unknown"
+
+
+def _generate_contextual_reply(
+    db: Session,
+    farmer: Farmer,
+    session: ConversationSession,
+    user_text: str,
+) -> tuple[str, dict[str, Any]] | None:
+    """Generate a natural answer from Groq using only relevant, scoped records."""
+    from app.services.conversation_ai import generate_grounded_response
+
+    return generate_grounded_response(db, farmer, session, user_text)
 
 
 def _select_target_scheme(db: Session, farmer: Farmer, session: ConversationSession):
@@ -508,6 +456,13 @@ def handle_incoming_message(
             meta = {"awaiting_language": True}
         else:
             reply_text, meta = _build_grounded_reply(db, farmer, session, intent)
+            if intent in {"greeting", "help"}:
+                meta["response_model"] = "local-fast-path"
+            else:
+                generated = _generate_contextual_reply(db, farmer, session, cleaned)
+                if generated:
+                    reply_text, ai_meta = generated
+                    meta.update(ai_meta)
 
     user_msg.intent = intent
     assistant_msg = ConversationMessage(
@@ -578,7 +533,7 @@ def clear_portal_conversation(
     )
     deleted_count = int(getattr(deleted_result, "rowcount", 0) or 0)
     session.conversation_state = {}
-    session.last_message_at = _utcnow()
+    session.last_message_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(session)
     return {

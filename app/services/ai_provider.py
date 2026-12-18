@@ -105,6 +105,8 @@ class OpenAICompatibleExtractionProvider(BaseAIExtractionProvider):
             headers={
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
+                "Accept": "application/json",
+                "User-Agent": "KrishiSetu/1.0",
             },
             method="POST",
         )
@@ -132,12 +134,17 @@ class OpenAICompatibleExtractionProvider(BaseAIExtractionProvider):
 
 def get_configured_ai_provider() -> BaseAIExtractionProvider:
     provider = os.getenv("KRISHISETU_AI_PROVIDER", "openai_compatible").strip().lower()
-    api_key = os.getenv("KRISHISETU_AI_API_KEY", "").strip()
-    model_name = os.getenv("KRISHISETU_AI_MODEL", "gpt-4o-mini").strip()
-    base_url = os.getenv("KRISHISETU_AI_BASE_URL", "https://api.openai.com/v1").strip()
+    if provider == "groq":
+        api_key = os.getenv("KRISHISETU_GROQ_API_KEY", "").strip()
+        model_name = os.getenv("KRISHISETU_GROQ_CHAT_MODEL", "openai/gpt-oss-20b").strip()
+        base_url = os.getenv("KRISHISETU_GROQ_BASE_URL", "https://api.groq.com/openai/v1").strip()
+    else:
+        api_key = os.getenv("KRISHISETU_AI_API_KEY", "").strip()
+        model_name = os.getenv("KRISHISETU_AI_MODEL", "gpt-4o-mini").strip()
+        base_url = os.getenv("KRISHISETU_AI_BASE_URL", "https://api.openai.com/v1").strip()
     timeout_seconds = float(os.getenv("KRISHISETU_AI_TIMEOUT_SECONDS", "30"))
 
-    if provider == "openai_compatible":
+    if provider in {"openai_compatible", "groq"}:
         if not api_key:
             raise AIProviderError(
                 "KRISHISETU_AI_API_KEY is not configured in environment.", retryable=False

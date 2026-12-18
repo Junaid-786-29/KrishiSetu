@@ -1,5 +1,7 @@
+import asyncio
 import base64
-from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, replace
 import io
 import json
 import os
@@ -77,24 +79,32 @@ class SpeechConfig:
     speaker_kn: str = "shubh_enhi_ads"
     speaker_hi: str = "ishita_hi_devotional"
     max_audio_bytes: int = GEMINI_MAX_AUDIO_BYTES
-    timeout_seconds: float = 90.0
+    timeout_seconds: float = 15.0
     gemini_api_key: str = ""
     gemini_stt_model: str = "gemini-4-hydrogen"
     gemini_tts_model: str = "gemini-3.8-flash-tts"
     gemini_api_version: str = "v1beta"
     gemini_tts_voice: str = "Kore"
+    groq_api_key: str = ""
+    groq_stt_model: str = "whisper-large-v3-turbo"
+    groq_tts_model: str = "canopylabs/orpheus-v1-english"
+    groq_tts_voice: str = "troy"
+    edge_voice_en: str = "en-IN-NeerjaNeural"
+    edge_voice_kn: str = "kn-IN-SapnaNeural"
+    edge_voice_hi: str = "hi-IN-SwaraNeural"
 
 
 def get_speech_config() -> SpeechConfig:
     raw_provider = (
         os.getenv("KRISHISETU_VOICE_PROVIDER")
         or os.getenv("KRISHISETU_SPEECH_PROVIDER")
-        or "gemini"
+        or "groq"
     ).strip().lower()
-    if raw_provider not in {"browser", "sarvam", "gemini"}:
-        raw_provider = "gemini"
+    if raw_provider not in {"browser", "sarvam", "groq", "gemini", "edge"}:
+        raw_provider = "groq"
 
     gemini_key = os.getenv("KRISHISETU_AI_API_KEY", "").strip()
+    groq_key = os.getenv("KRISHISETU_GROQ_API_KEY", "").strip()
     sarvam_key = os.getenv("KRISHISETU_SARVAM_API_KEY", "").strip()
     max_bytes_raw = (
         os.getenv("KRISHISETU_GEMINI_MAX_AUDIO_BYTES")
@@ -102,9 +112,9 @@ def get_speech_config() -> SpeechConfig:
         or str(GEMINI_MAX_AUDIO_BYTES)
     )
     timeout_raw = (
-        os.getenv("KRISHISETU_GEMINI_TIMEOUT_SECONDS")
+        os.getenv("KRISHISETU_GROQ_TIMEOUT_SECONDS")
         or os.getenv("KRISHISETU_SARVAM_TIMEOUT_SECONDS")
-        or "90"
+        or "15"
     )
 
     return SpeechConfig(
@@ -122,6 +132,13 @@ def get_speech_config() -> SpeechConfig:
         gemini_tts_model=os.getenv("KRISHISETU_GEMINI_TTS_MODEL", "gemini-3.8-flash-tts").strip() or "gemini-3.8-flash-tts",
         gemini_api_version=os.getenv("KRISHISETU_GEMINI_API_VERSION", "v1beta").strip() or "v1beta",
         gemini_tts_voice=os.getenv("KRISHISETU_GEMINI_TTS_VOICE", "Kore").strip() or "Kore",
+        groq_api_key=groq_key,
+        groq_stt_model=os.getenv("KRISHISETU_GROQ_STT_MODEL", "whisper-large-v3-turbo").strip() or "whisper-large-v3-turbo",
+        groq_tts_model=os.getenv("KRISHISETU_GROQ_TTS_MODEL", "canopylabs/orpheus-v1-english").strip() or "canopylabs/orpheus-v1-english",
+        groq_tts_voice=os.getenv("KRISHISETU_GROQ_TTS_VOICE", "troy").strip() or "troy",
+        edge_voice_en=os.getenv("KRISHISETU_EDGE_VOICE_EN", "en-IN-NeerjaNeural").strip() or "en-IN-NeerjaNeural",
+        edge_voice_kn=os.getenv("KRISHISETU_EDGE_VOICE_KN", "kn-IN-SapnaNeural").strip() or "kn-IN-SapnaNeural",
+        edge_voice_hi=os.getenv("KRISHISETU_EDGE_VOICE_HI", "hi-IN-SwaraNeural").strip() or "hi-IN-SwaraNeural",
     )
 
 
@@ -129,10 +146,13 @@ def get_sanitized_speech_status(cfg: SpeechConfig | None = None) -> dict[str, An
     resolved = cfg or get_speech_config()
     return {
         "provider": resolved.provider,
+        "groq_configured": bool(resolved.groq_api_key),
+        "groq_stt_model": resolved.groq_stt_model if resolved.provider == "groq" else None,
+        "groq_tts_model": resolved.groq_tts_model if resolved.provider == "groq" else None,
         "gemini_configured": bool(resolved.gemini_api_key),
         "sarvam_configured": bool(resolved.sarvam_api_key),
-        "stt_model": resolved.gemini_stt_model if resolved.provider == "gemini" else resolved.stt_model,
-        "tts_model": resolved.gemini_tts_model if resolved.provider == "gemini" else resolved.tts_model,
+        "stt_model": resolved.groq_stt_model if resolved.provider == "groq" else (resolved.gemini_stt_model if resolved.provider == "gemini" else resolved.stt_model),
+        "tts_model": resolved.groq_tts_model if resolved.provider == "groq" else (resolved.gemini_tts_model if resolved.provider == "gemini" else resolved.tts_model),
         "api_version": resolved.gemini_api_version,
         "max_audio_bytes": resolved.max_audio_bytes,
         "max_record_seconds": GEMINI_MAX_RECORD_SECONDS,
@@ -194,6 +214,7 @@ def _post_gemini_interaction(api_key: str, api_version: str, payload: dict[str, 
         headers={
             "x-goog-api-key": api_key,
             "Content-Type": "application/json",
+            "User-Agent": "KrishiSetu/1.0",
         },
     )
     try:
@@ -478,6 +499,18 @@ def _build_multipart_form(
     return b"".join(parts), f"multipart/form-data; boundary={boundary}"
 
 
+def _groq_error_code(exc: urllib_error.HTTPError) -> str:
+    """Read only the structured provider code; never forward provider error text."""
+    try:
+        payload = json.loads(exc.read().decode("utf-8", errors="replace"))
+        error = payload.get("error", {})
+        if isinstance(error, dict):
+            return str(error.get("code") or "")
+    except (json.JSONDecodeError, AttributeError, TypeError, OSError):
+        pass
+    return ""
+
+
 def _split_tts_chunks(text: str, max_len: int = MAX_TTS_CHUNK_CHARS) -> list[str]:
     cleaned = re.sub(r"\s+", " ", (text or "")).strip()
     if not cleaned:
@@ -552,6 +585,7 @@ def transcribe_audio_with_sarvam(
         headers={
             "api-subscription-key": resolved.sarvam_api_key,
             "Content-Type": multipart_ct,
+            "User-Agent": "KrishiSetu/1.0",
         },
     )
     try:
@@ -615,6 +649,7 @@ def synthesize_speech_with_sarvam(
             headers={
                 "api-subscription-key": resolved.sarvam_api_key,
                 "Content-Type": "application/json",
+                "User-Agent": "KrishiSetu/1.0",
             },
         )
         try:
@@ -648,6 +683,235 @@ def synthesize_speech_with_sarvam(
     }
 
 
+def transcribe_audio_with_groq(
+    audio_bytes: bytes,
+    content_type: str | None,
+    language: str | None,
+    config: SpeechConfig | None = None,
+) -> dict[str, Any]:
+    resolved = config or get_speech_config()
+    if not resolved.groq_api_key:
+        raise SpeechConfigurationError("Groq speech recognition is not configured.", error_code="groq_key_missing")
+    if not audio_bytes:
+        raise SpeechConfigurationError("Recorded audio is empty.", error_code="empty_audio")
+    if len(audio_bytes) > resolved.max_audio_bytes:
+        raise SpeechConfigurationError("Recorded audio exceeds the upload limit.", error_code="audio_too_large")
+
+    mime = _normalize_mime_type(content_type)
+    language_code = (language or "en").strip().lower()
+    extension = MIME_EXTENSION_MAP.get(mime, "webm")
+    body, multipart_type = _build_multipart_form(
+        fields={
+            "model": resolved.groq_stt_model,
+            "language": language_code,
+            "response_format": "json",
+            "temperature": "0",
+        },
+        file_field="file",
+        filename=f"speech.{extension}",
+        file_bytes=audio_bytes,
+        content_type=mime,
+    )
+    req = urllib_request.Request(
+        "https://api.groq.com/openai/v1/audio/transcriptions",
+        data=body,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {resolved.groq_api_key}",
+            "Content-Type": multipart_type,
+            "Accept": "application/json",
+            "User-Agent": "KrishiSetu/1.0",
+        },
+    )
+    try:
+        with urllib_request.urlopen(req, timeout=resolved.timeout_seconds) as response:
+            payload = json.loads(response.read().decode("utf-8", errors="replace"))
+    except urllib_error.HTTPError as exc:
+        if exc.code == 400:
+            raise SpeechProviderError("Groq could not process the recorded audio format.", status_code=400, error_code="unsupported_audio_format") from exc
+        if exc.code == 401:
+            raise SpeechProviderError("Groq rejected the API key.", status_code=502, error_code="groq_invalid_key") from exc
+        if exc.code == 403:
+            provider_code = _groq_error_code(exc)
+            if provider_code == "model_permission_blocked_org":
+                if resolved.groq_stt_model != "whisper-large-v3":
+                    fallback = replace(resolved, groq_stt_model="whisper-large-v3")
+                    return transcribe_audio_with_groq(audio_bytes, content_type, language, config=fallback)
+                raise SpeechProviderError("Groq organization permissions block the transcription model.", status_code=502, error_code="groq_model_blocked_org") from exc
+            if provider_code == "model_permission_blocked_project":
+                if resolved.groq_stt_model != "whisper-large-v3":
+                    fallback = replace(resolved, groq_stt_model="whisper-large-v3")
+                    return transcribe_audio_with_groq(audio_bytes, content_type, language, config=fallback)
+                raise SpeechProviderError("Groq project permissions block the transcription model.", status_code=502, error_code="groq_model_blocked_project") from exc
+            raise SpeechProviderError("Groq denied access for this API key.", status_code=502, error_code="groq_permission_denied") from exc
+        if exc.code == 404:
+            raise SpeechProviderError("Groq transcription model is unavailable.", status_code=502, error_code="groq_model_unavailable") from exc
+        if exc.code == 429:
+            raise SpeechProviderError("Groq speech rate limit reached.", status_code=429, error_code="groq_quota_exceeded") from exc
+        raise SpeechProviderError("Groq transcription service returned an error.", status_code=502, error_code="groq_provider_error") from exc
+    except (urllib_error.URLError, TimeoutError, socket.timeout) as exc:
+        raise SpeechProviderError("Groq transcription timed out or was unreachable.", status_code=504, error_code="groq_timeout") from exc
+    except json.JSONDecodeError as exc:
+        raise SpeechProviderError("Groq returned a malformed transcription response.", status_code=502, error_code="groq_invalid_response") from exc
+    finally:
+        del body
+
+    transcript = str(payload.get("text") or "").strip()
+    if not transcript:
+        raise SpeechProviderError("Groq did not recognize speech in the recording.", status_code=502, error_code="groq_empty_transcription")
+    return {"provider": "groq", "model": resolved.groq_stt_model, "transcript": transcript, "language_code": language_code}
+
+
+def synthesize_speech_with_groq(
+    text: str,
+    language: str | None,
+    config: SpeechConfig | None = None,
+) -> dict[str, Any]:
+    resolved = config or get_speech_config()
+    if not resolved.groq_api_key:
+        raise SpeechConfigurationError("Groq speech output is not configured.", error_code="groq_key_missing")
+    language_code = (language or "en").strip().lower()
+    if language_code != "en":
+        raise SpeechProviderError("Groq speech output is currently configured for English only.", status_code=400, error_code="groq_tts_unsupported")
+
+    chunks = _split_tts_chunks(text, max_len=180)
+    if not chunks:
+        raise SpeechConfigurationError("Text for speech playback cannot be empty.", error_code="empty_text")
+
+    audio_chunks: list[str] = []
+    for chunk in chunks[:8]:
+        body = json.dumps({
+            "model": resolved.groq_tts_model,
+            "input": chunk,
+            "voice": resolved.groq_tts_voice,
+            "response_format": "wav",
+        }).encode("utf-8")
+        req = urllib_request.Request(
+            "https://api.groq.com/openai/v1/audio/speech",
+            data=body,
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {resolved.groq_api_key}",
+                "Content-Type": "application/json",
+                "User-Agent": "KrishiSetu/1.0",
+            },
+        )
+        try:
+            with urllib_request.urlopen(req, timeout=resolved.timeout_seconds) as response:
+                wav_data = response.read()
+        except urllib_error.HTTPError as exc:
+            if exc.code == 400:
+                provider_code = _groq_error_code(exc)
+                if provider_code == "model_terms_required":
+                    raise SpeechProviderError(
+                        "Groq speech model terms need acceptance in Groq Console.",
+                        status_code=400,
+                        error_code="groq_model_terms_required",
+                    ) from exc
+                raise SpeechProviderError("Groq could not generate speech for this request.", status_code=400, error_code="groq_provider_error") from exc
+            if exc.code == 401:
+                raise SpeechProviderError("Groq rejected the API key.", status_code=502, error_code="groq_invalid_key") from exc
+            if exc.code == 403:
+                provider_code = _groq_error_code(exc)
+                if provider_code == "model_permission_blocked_org":
+                    raise SpeechProviderError("Groq organization permissions block the speech model.", status_code=502, error_code="groq_model_blocked_org") from exc
+                if provider_code == "model_permission_blocked_project":
+                    raise SpeechProviderError("Groq project permissions block the speech model.", status_code=502, error_code="groq_model_blocked_project") from exc
+                raise SpeechProviderError("Groq denied access for this API key.", status_code=502, error_code="groq_permission_denied") from exc
+            if exc.code == 404:
+                raise SpeechProviderError("Groq speech model is unavailable.", status_code=502, error_code="groq_model_unavailable") from exc
+            if exc.code == 429:
+                raise SpeechProviderError("Groq speech rate limit reached.", status_code=429, error_code="groq_quota_exceeded") from exc
+            raise SpeechProviderError("Groq speech service returned an error.", status_code=502, error_code="groq_provider_error") from exc
+        except (urllib_error.URLError, TimeoutError, socket.timeout) as exc:
+            raise SpeechProviderError("Groq speech generation timed out or was unreachable.", status_code=504, error_code="groq_timeout") from exc
+        if not wav_data:
+            raise SpeechProviderError("Groq returned an empty audio response.", status_code=502, error_code="groq_empty_audio")
+        audio_chunks.append(base64.b64encode(wav_data).decode("ascii"))
+
+    return {
+        "provider": "groq",
+        "model": resolved.groq_tts_model,
+        "language_code": "en",
+        "mime_type": "audio/wav",
+        "audio_chunks": audio_chunks,
+    }
+
+
+def _edge_voice_for_language(cfg: SpeechConfig, language: str) -> str:
+    if language == "kn":
+        return cfg.edge_voice_kn
+    if language == "hi":
+        return cfg.edge_voice_hi
+    return cfg.edge_voice_en
+
+
+async def _synthesize_edge_chunk_async(text: str, voice: str) -> bytes:
+    import edge_tts
+
+    communicate = edge_tts.Communicate(text, voice)
+    audio_parts: list[bytes] = []
+    async for chunk in communicate.stream():
+        if chunk.get("type") == "audio" and chunk.get("data"):
+            audio_parts.append(chunk["data"])
+    return b"".join(audio_parts)
+
+
+def _run_coro_sync(coro, timeout: float) -> bytes:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(asyncio.wait_for(coro, timeout=timeout))
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(lambda: asyncio.run(asyncio.wait_for(coro, timeout=timeout)))
+        return future.result(timeout=timeout + 2.0)
+
+
+def synthesize_speech_with_edge(
+    text: str,
+    language: str | None,
+    config: SpeechConfig | None = None,
+) -> dict[str, Any]:
+    resolved = config or get_speech_config()
+    locale = _resolve_locale(language)
+    lang_code = (language or "en").strip().lower()
+    cleaned_input = re.sub(r"https?://\S+", "", text or "")
+    cleaned_input = re.sub(r"[*_`#>]", " ", cleaned_input)
+    chunks = _split_tts_chunks(cleaned_input, max_len=450)
+    if not chunks:
+        raise SpeechConfigurationError("Text for speech playback cannot be empty.", error_code="empty_text")
+
+    voice = _edge_voice_for_language(resolved, lang_code)
+    audio_chunks: list[str] = []
+    for chunk in chunks[:8]:
+        try:
+            mp3_bytes = _run_coro_sync(
+                _synthesize_edge_chunk_async(chunk, voice),
+                timeout=max(10.0, resolved.timeout_seconds),
+            )
+        except Exception as exc:
+            raise SpeechProviderError(
+                "Neural speech playback is temporarily unavailable.",
+                status_code=502,
+                error_code="edge_tts_error",
+            ) from exc
+        if not mp3_bytes:
+            raise SpeechProviderError(
+                "Speech playback returned empty audio.",
+                status_code=502,
+                error_code="edge_empty_audio",
+            )
+        audio_chunks.append(base64.b64encode(mp3_bytes).decode("ascii"))
+
+    return {
+        "provider": "edge",
+        "model": voice,
+        "language_code": locale,
+        "mime_type": "audio/mpeg",
+        "audio_chunks": audio_chunks,
+    }
+
+
 def transcribe_audio(
     audio_bytes: bytes,
     content_type: str | None,
@@ -655,9 +919,13 @@ def transcribe_audio(
     config: SpeechConfig | None = None,
 ) -> dict[str, Any]:
     resolved = config or get_speech_config()
+    if resolved.provider == "groq":
+        return transcribe_audio_with_groq(audio_bytes, content_type, language, config=resolved)
     if resolved.provider == "sarvam":
         return transcribe_audio_with_sarvam(audio_bytes, content_type, language, config=resolved)
-    return transcribe_audio_with_gemini(audio_bytes, content_type, language, config=resolved)
+    if resolved.provider == "gemini":
+        return transcribe_audio_with_gemini(audio_bytes, content_type, language, config=resolved)
+    raise SpeechConfigurationError("Cloud speech transcription is disabled.", error_code="speech_disabled")
 
 
 def synthesize_speech(
@@ -666,6 +934,23 @@ def synthesize_speech(
     config: SpeechConfig | None = None,
 ) -> dict[str, Any]:
     resolved = config or get_speech_config()
+    lang_code = (language or "en").strip().lower()
+    if resolved.provider == "groq":
+        if lang_code != "en":
+            return synthesize_speech_with_edge(text, lang_code, config=resolved)
+        try:
+            return synthesize_speech_with_groq(text, lang_code, config=resolved)
+        except SpeechProviderError as exc:
+            if exc.error_code in {"groq_model_terms_required", "groq_permission_denied", "groq_model_unavailable", "groq_quota_exceeded"}:
+                try:
+                    return synthesize_speech_with_edge(text, lang_code, config=resolved)
+                except SpeechProviderError:
+                    raise exc
+            raise
+    if resolved.provider == "edge":
+        return synthesize_speech_with_edge(text, lang_code, config=resolved)
     if resolved.provider == "sarvam":
         return synthesize_speech_with_sarvam(text, language, config=resolved)
-    return synthesize_speech_with_gemini(text, language, config=resolved)
+    if resolved.provider == "gemini":
+        return synthesize_speech_with_gemini(text, language, config=resolved)
+    raise SpeechConfigurationError("Cloud speech synthesis is disabled.", error_code="speech_disabled")

@@ -11,7 +11,7 @@ const MAX_RECORD_SECONDS = 30;
 const MAX_AUDIO_UPLOAD_BYTES = 8 * 1024 * 1024;
 
 let activeChatLang = "en";
-let speechConfig = { provider: "gemini", gemini_configured: false, sarvam_configured: false };
+let speechConfig = { provider: "groq", groq_configured: false, sarvam_configured: false };
 
 // STT state
 let isListening = false;
@@ -51,17 +51,40 @@ function isGeminiActive() {
   return speechConfig?.provider === "gemini" && Boolean(speechConfig?.gemini_configured);
 }
 
+function isGroqActive() {
+  return speechConfig?.provider === "groq" && Boolean(speechConfig?.groq_configured);
+}
+
 function isSarvamActive() {
   return speechConfig?.provider === "sarvam" && Boolean(speechConfig?.sarvam_configured);
 }
 
+function isEdgeActive() {
+  return speechConfig?.provider === "edge";
+}
+
 function isCloudVoiceActive() {
-  return isGeminiActive() || isSarvamActive();
+  return isGroqActive() || isGeminiActive() || isSarvamActive() || isEdgeActive();
 }
 
 function mapSpeechErrorMessage(err, fallbackKey = "voice_failed") {
   const code = err?.payload?.detail?.code || "";
   const map = {
+    groq_key_missing: "voice_err_groq_key_missing",
+    groq_invalid_key: "voice_err_groq_invalid_key",
+    groq_permission_denied: "voice_err_groq_permission_denied",
+    groq_model_blocked_org: "voice_err_groq_model_blocked_org",
+    groq_model_blocked_project: "voice_err_groq_model_blocked_project",
+    groq_model_terms_required: "voice_err_groq_model_terms_required",
+    groq_auth_failed: "voice_err_groq_auth_failed",
+    groq_model_unavailable: "voice_err_groq_model_unavailable",
+    groq_quota_exceeded: "voice_err_groq_quota_exceeded",
+    groq_timeout: "voice_err_groq_timeout",
+    groq_network_error: "voice_err_groq_network",
+    groq_empty_transcription: "voice_err_empty_transcription",
+    groq_empty_audio: "voice_err_audio_generation",
+    groq_tts_unsupported: "voice_err_audio_generation",
+    groq_provider_error: "voice_err_audio_generation",
     gemini_key_missing: "voice_err_gemini_key_missing",
     gemini_auth_failed: "voice_err_gemini_auth_failed",
     gemini_model_unavailable: "voice_err_gemini_model_unavailable",
@@ -173,7 +196,9 @@ function updateVoiceLabels() {
   setText("clear-modal-confirm", "clear_modal_confirm");
 
   let privacyKey = "voice_privacy_note";
-  if (isGeminiActive()) {
+  if (speechConfig?.provider === "groq" && isGroqActive()) {
+    privacyKey = "voice_groq_privacy_note";
+  } else if (isGeminiActive()) {
     privacyKey = "voice_gemini_privacy_note";
   } else if (isSarvamActive()) {
     privacyKey = "voice_sarvam_privacy_note";
@@ -200,8 +225,9 @@ function updateVoiceLabels() {
 
 function cleanSpeechText(rawText) {
   return String(rawText || "")
+    .replace(/\[([^\]]+)\]\(https?:\/\/\S+\)/g, "$1")
     .replace(/https?:\/\/\S+/g, "")
-    .replace(/[*_`#>]/g, " ")
+    .replace(/[*_`#>|[\]\-]{1,}/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -449,7 +475,7 @@ async function speakWithBrowserTts(rawText, lang, token, keepExistingNotice = fa
   }
 }
 
-async function speakReply(rawText, bubbleEl = null) {
+async function speakReply(rawText, bubbleEl = null, preferBrowser = false) {
   const cleaned = cleanSpeechText(rawText);
   if (!cleaned) return;
 
@@ -458,6 +484,11 @@ async function speakReply(rawText, bubbleEl = null) {
   const token = ++playbackToken;
   const lang = getChatLang();
   activeBubble = bubbleEl;
+
+  if (preferBrowser && lang === "en") {
+    await speakWithBrowserTts(cleaned, lang, token, false);
+    return;
+  }
 
   if (isCloudVoiceActive()) {
     const cacheKey = `${speechConfig.provider}:${lang}:${cleaned}`;
@@ -599,7 +630,11 @@ async function sendMessage(text, fromVoice = false) {
     const assistantBubble = appendBubble("assistant", res.reply_text);
     const speakTypedEl = document.getElementById("voice-speak-typed");
     if (fromVoice || speakTypedEl?.checked) {
-      await speakReply(res.reply_text, assistantBubble);
+      await speakReply(
+        res.reply_text,
+        assistantBubble,
+        res.metadata?.response_model === "local-fast-path",
+      );
     } else {
       setVoiceStatus(vt("voice_tap_to_speak"));
     }
@@ -840,7 +875,7 @@ function startBrowserRecognition() {
 
   rec.onend = () => {
     const wasCancelled = recCancelled;
-    const textToSend = (recFinalTranscript || recInterimTranscript).trim();
+    const textToSend = recFinalTranscript.trim();
     cleanupBrowserRecognition();
     if (wasCancelled) {
       setVoiceStatus(vt("voice_cancelled"));
@@ -867,6 +902,18 @@ function startBrowserRecognition() {
 
 function startListening() {
   if (isListening) return;
+  if (speechConfig?.provider === "groq") {
+    if (!speechConfig.groq_configured) {
+      if (getSpeechRecognitionCtor()) {
+        startBrowserRecognition();
+        return;
+      }
+      setVoiceStatus(vt("voice_err_groq_key_missing"), true);
+      return;
+    }
+    startMediaRecording();
+    return;
+  }
   if (speechConfig?.provider === "gemini") {
     if (!speechConfig.gemini_configured) {
       setVoiceStatus(vt("voice_err_gemini_key_missing"), true);
@@ -976,13 +1023,14 @@ async function initAssistantPage() {
     const [history, cfg] = await Promise.all([
       apiRequest("/api/conversations/history"),
       apiRequest("/api/conversations/speech-config").catch(() => ({
-        provider: "browser",
+        provider: "groq",
+        groq_configured: false,
         gemini_configured: false,
         sarvam_configured: false,
       })),
     ]);
 
-    speechConfig = cfg || { provider: "browser", gemini_configured: false, sarvam_configured: false };
+    speechConfig = cfg || { provider: "groq", groq_configured: false, gemini_configured: false, sarvam_configured: false };
     activeChatLang = history.preferred_language || "en";
     const selectEl = document.getElementById("chat-lang-select");
     if (selectEl) {
